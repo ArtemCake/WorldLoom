@@ -1,8 +1,23 @@
 # backend/app/modules/maps/schemas.py
 
 from uuid import UUID
-from pydantic import BaseModel, Field, ConfigDict, model_validator
+from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 from datetime import datetime
+
+
+def _validate_audio_url(value: str) -> str:
+	"""Разрешить только относительные пути и http(s) без управляющих символов."""
+	stripped = value.strip()
+
+	if any(char in stripped for char in ("\x00", "\n", "\r")):
+		raise ValueError("Недопустимые символы в адресе аудио")
+
+	lowered = stripped.lower()
+
+	if lowered.startswith(("/", "http://", "https://")):
+		return stripped
+
+	raise ValueError("Адрес аудио должен быть относительным путём или http(s)-ссылкой")
 
 
 class MapGridSettings(BaseModel):
@@ -96,3 +111,64 @@ class MapDeletionRead(BaseModel):
 	map_id: UUID
 	deleted: bool
 	cleanup_complete: bool
+
+
+# --------------------------------------------------------------------------- #
+#  Пространственное аудио
+# --------------------------------------------------------------------------- #
+
+class AudioZoneCreate(BaseModel):
+	model_config = ConfigDict(extra="forbid")
+
+	geometry_geojson: dict
+	sound_source_url: str = Field(min_length=1, max_length=1000)
+	volume_db: float = Field(default=0.0, ge=-100.0, le=20.0)
+	falloff_curve: str = Field(default="logarithmic", max_length=20)
+	max_distance: int = Field(ge=1, le=10000)
+	acoustic_material: str | None = Field(default=None, max_length=50)
+	is_looping: bool = True
+	is_muted_by_default: bool = False
+
+	@field_validator("sound_source_url")
+	@classmethod
+	def _check_sound_source_url(cls, value: str) -> str:
+		return _validate_audio_url(value)
+
+
+class AudioZoneUpdate(BaseModel):
+	model_config = ConfigDict(extra="forbid")
+
+	geometry_geojson: dict | None = None
+	sound_source_url: str | None = Field(default=None, min_length=1, max_length=1000)
+	volume_db: float | None = Field(default=None, ge=-100.0, le=20.0)
+	falloff_curve: str | None = Field(default=None, max_length=20)
+	max_distance: int | None = Field(default=None, ge=1, le=10000)
+	acoustic_material: str | None = Field(default=None, max_length=50)
+	is_looping: bool | None = None
+	is_muted_by_default: bool | None = None
+
+	@field_validator("sound_source_url")
+	@classmethod
+	def _check_sound_source_url(cls, value: str | None) -> str | None:
+		if value is None:
+			return None
+
+		return _validate_audio_url(value)
+
+
+class AudioZoneRead(BaseModel):
+	model_config = ConfigDict(from_attributes=True)
+
+	id: UUID
+	map_id: UUID
+	creator_id: UUID | None
+	geometry_geojson: dict
+	sound_source_url: str
+	volume_db: float
+	falloff_curve: str
+	max_distance: int
+	acoustic_material: str | None
+	is_looping: bool
+	is_muted_by_default: bool
+	created_at: datetime
+	updated_at: datetime

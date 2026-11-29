@@ -90,6 +90,9 @@ class CampaignMap(Base):
 	tokens: Mapped[list["Token"]] = relationship(
 		"Token", back_populates="current_map", lazy="selectin",
 	)
+	scenes: Mapped[list["GameScene"]] = relationship(
+		"GameScene", back_populates="map", cascade="all, delete-orphan",
+	)
 
 	def __repr__(self) -> str:
 		return _identity_repr(self, label="CampaignMap")

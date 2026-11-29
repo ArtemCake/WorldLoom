@@ -1,0 +1,76 @@
+<!-- frontend/templates/games/partials/session_chat.html -->
+
+<section class="session-chat" data-session-chat data-session-id="{{ selected_session.id }}"
+         data-session-active="{{ 'true' if selected_session.is_active else 'false' }}"
+         data-is-master="{{ 'true' if is_game_master | default(false) else 'false' }}"
+         aria-label="Чат игровой сессии" aria-busy="false">
+	<header class="session-chat__header">
+		<h3>Чат сессии</h3>
+		<button type="button" class="btn btn-outline-primary" data-session-chat-refresh>Обновить</button>
+	</header>
+
+	{% if not selected_session.is_active %}
+	<p>Сессия завершена. Новые сообщения недоступны, журнал можно просматривать.</p>
+	{% endif %}
+
+	<div class="session-chat__channels">
+		<p>
+			<label for="session-chat-select">Канал</label>
+			<select id="session-chat-select" data-session-chat-select disabled>
+				<option value="">Выберите канал</option>
+			</select>
+		</p>
+
+		{% if is_game_master | default(false) %}
+		<form data-session-chat-create-form class="session-chat__create">
+			<fieldset {% if not selected_session.is_active %}disabled{% endif %}>
+				<legend>Новый канал</legend>
+
+				<label>
+					Название
+					<input type="text" name="name" maxlength="100" required autocomplete="off">
+				</label>
+
+				<label>
+					Тип
+					<select name="chat_type">
+						<option value="global">Общий</option>
+						<option value="scene">Сцена</option>
+						<option value="private">Личный</option>
+					</select>
+				</label>
+
+				<button type="submit" class="btn btn-outline-primary">Создать канал</button>
+			</fieldset>
+		</form>
+
+		<button type="button" class="btn btn-outline-danger" data-session-chat-delete-channel
+		        {% if not selected_session.is_active %}disabled{% endif %}>
+			Удалить канал
+		</button>
+		{% endif %}
+	</div>
+
+	<p data-session-chat-message role="status" aria-live="polite"></p>
+
+	<p data-session-chat-empty hidden>В этом канале пока нет сообщений.</p>
+	<ol class="session-chat__list" data-session-chat-list aria-label="Сообщения канала"></ol>
+
+	<form data-session-chat-form>
+		<fieldset class="session-chat__compose" {% if not selected_session.is_active %}disabled{% endif %}>
+			<legend>Новое сообщение</legend>
+
+			<label class="session-chat__compose-field">
+				Сообщение
+				<textarea name="content" rows="3" maxlength="10000" required
+				          placeholder="Введите сообщение..."></textarea>
+			</label>
+
+			<button type="submit" class="btn btn-primary">Отправить</button>
+		</fieldset>
+	</form>
+
+	<noscript>
+		<p>Для работы чата необходим JavaScript.</p>
+	</noscript>
+</section>

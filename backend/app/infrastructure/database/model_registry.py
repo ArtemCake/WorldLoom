@@ -122,6 +122,14 @@ _MODEL_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 		),
 	),
 	(
+		"backend.app.modules.maps.map_scene_models",
+		(
+			"GameScene",
+			"SceneHexVisibility",
+			"SceneToken",
+		),
+	),
+	(
 		"backend.app.modules.characters.models",
 		(
 			"Character",

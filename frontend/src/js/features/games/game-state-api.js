@@ -76,5 +76,42 @@ export const gameStateApi = Object.freeze({
 
         const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
         return requestGameJson(sessionPath(sessionId, `rolls?${query.toString()}`));
+    },
+
+    // ------------------------------------------------------------------ //
+    //  Чат
+    // ------------------------------------------------------------------ //
+
+    listChats(sessionId) {
+        return requestGameJson(sessionPath(sessionId, 'chats'));
+    },
+
+    createChat(sessionId, payload) {
+        return requestGameJson(sessionPath(sessionId, 'chats'), { method: 'POST', body: payload });
+    },
+
+    deleteChat(sessionId, chatId) {
+        return requestGameJson(sessionPath(sessionId, `chats/${encodeId(chatId)}`), { method: 'DELETE' });
+    },
+
+    listMessages(sessionId, chatId, { limit = 100, offset = 0 } = {}) {
+        if (!Number.isInteger(limit) || limit < 1 || limit > 500 || !Number.isInteger(offset) || offset < 0 || offset > 1000000) {
+            throw new GameRequestError('Недопустимые параметры страницы сообщений.');
+        }
+
+        const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+        return requestGameJson(sessionPath(sessionId, `chats/${encodeId(chatId)}/messages?${query.toString()}`));
+    },
+
+    postMessage(sessionId, chatId, payload) {
+        return requestGameJson(sessionPath(sessionId, `chats/${encodeId(chatId)}/messages`), { method: 'POST', body: payload });
+    },
+
+    editMessage(sessionId, chatId, messageId, payload) {
+        return requestGameJson(sessionPath(sessionId, `chats/${encodeId(chatId)}/messages/${encodeId(messageId)}`), { method: 'PATCH', body: payload });
+    },
+
+    deleteMessage(sessionId, chatId, messageId) {
+        return requestGameJson(sessionPath(sessionId, `chats/${encodeId(chatId)}/messages/${encodeId(messageId)}`), { method: 'DELETE' });
     }
 });

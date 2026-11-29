@@ -1,4 +1,30 @@
 WorldLoom/
+├── .agents/
+│   └── skills/
+│       ├── worldloom-backend-api/
+│       │   ├── references/
+│       │   │   ├── audit-checklist.md
+│       │   │   └── module-patterns.md
+│       │   ├── scripts/
+│       │   │   └── audit_module.py
+│       │   └── SKILL.md
+│       ├── worldloom-dev-server/
+│       │   ├── scripts/
+│       │   │   └── server.mjs
+│       │   └── SKILL.md
+│       ├── worldloom-frontend-ui/
+│       │   ├── references/
+│       │   │   └── book-ui.md
+│       │   └── SKILL.md
+│       ├── worldloom-rules-versions/
+│       │   ├── references/
+│       │   │   ├── migrations.md
+│       │   │   └── model.md
+│       │   └── SKILL.md
+│       └── worldloom-verify/
+│           ├── scripts/
+│           │   └── verify.mjs
+│           └── SKILL.md
 ├── .pytest_cache/
 │   ├── v/
 │   │   └── cache/
@@ -87,6 +113,10 @@ WorldLoom/
 │   │   │   │   ├── api.py
 │   │   │   │   ├── errors.py
 │   │   │   │   ├── http.py
+│   │   │   │   ├── npc_api.py
+│   │   │   │   ├── npc_schemas.py
+│   │   │   │   ├── npc_service.py
+│   │   │   │   ├── npc_type_schemas.py
 │   │   │   │   ├── schemas.py
 │   │   │   │   └── service.py
 │   │   │   ├── characters/
@@ -176,10 +206,12 @@ WorldLoom/
 │   │   │   │   │   └── lobby.py
 │   │   │   │   ├── routers/
 │   │   │   │   │   ├── __init__.py
+│   │   │   │   │   ├── chat.py
 │   │   │   │   │   ├── game_state.py
 │   │   │   │   │   └── lobby.py
 │   │   │   │   ├── schemas/
 │   │   │   │   │   ├── __init__.py
+│   │   │   │   │   ├── chat.py
 │   │   │   │   │   ├── dice.py
 │   │   │   │   │   ├── game_state.py
 │   │   │   │   │   └── lobby.py
@@ -208,17 +240,21 @@ WorldLoom/
 │   │   │   │   │   └── hex_geometry.py
 │   │   │   │   ├── services/
 │   │   │   │   │   ├── __init__.py
+│   │   │   │   │   ├── audio_zone_service.py
 │   │   │   │   │   ├── map_cleanup_service.py
 │   │   │   │   │   ├── map_hex_service.py
 │   │   │   │   │   ├── map_image_service.py
 │   │   │   │   │   ├── map_management_service.py
 │   │   │   │   │   ├── map_preview_service.py
-│   │   │   │   │   └── map_storage_service.py
+│   │   │   │   │   ├── map_storage_service.py
+│   │   │   │   │   └── scene_service.py
 │   │   │   │   ├── __init__.py
 │   │   │   │   ├── api.py
 │   │   │   │   ├── errors.py
+│   │   │   │   ├── map_scene_models.py
 │   │   │   │   ├── models.py
 │   │   │   │   ├── pages.py
+│   │   │   │   ├── scene_schemas.py
 │   │   │   │   └── schemas.py
 │   │   │   ├── media/
 │   │   │   │   ├── __init__.py
@@ -317,6 +353,7 @@ WorldLoom/
 │   │   └── migrate.py
 │   ├── db_migrations/
 │   │   ├── versions/
+│   │   │   ├── 7c1e94ab20d5_add_scene_tables.py
 │   │   │   └── efacd4888d8b_create_bd.py
 │   │   ├── __init__.py
 │   │   ├── env.py
@@ -450,6 +487,7 @@ WorldLoom/
 │   │   │   │   │   └── view/
 │   │   │   │   ├── games/
 │   │   │   │   │   ├── sessions/
+│   │   │   │   │   │   ├── session-chat.js
 │   │   │   │   │   │   ├── session-combat.js
 │   │   │   │   │   │   ├── session-dice.js
 │   │   │   │   │   │   ├── session-management.js
@@ -594,6 +632,7 @@ WorldLoom/
 │   │       │   ├── _rules-book-create.scss
 │   │       │   ├── _rules-catalog.scss
 │   │       │   ├── _rules-workspace.scss
+│   │       │   ├── _session-chat.scss
 │   │       │   └── _session-dice.scss
 │   │       ├── style.min.css
 │   │       └── style.scss
@@ -621,6 +660,7 @@ WorldLoom/
 │   │   ├── games/
 │   │   │   ├── partials/
 │   │   │   │   ├── game_map.html
+│   │   │   │   ├── session_chat.html
 │   │   │   │   ├── session_combat.html
 │   │   │   │   ├── session_dice.html
 │   │   │   │   ├── session_management.html
@@ -659,13 +699,17 @@ WorldLoom/
 │           │   └── Тест-Юзер_3dfd4ad3-420c-49b2-8806-7fb3ffebb8ec/
 │           └── maps/
 ├── logs/
+│   ├── dev-server.pid
 │   ├── uvicorn-check.log
 │   ├── worldloom.log
 │   ├── worldloom.log.2026-11-17
 │   ├── worldloom.log.2026-11-18
 │   ├── worldloom.log.2026-11-22
 │   ├── worldloom.log.2026-11-24
-│   └── worldloom_error.log
+│   ├── worldloom.log.2026-11-26
+│   ├── worldloom.log.2026-11-28
+│   ├── worldloom_error.log
+│   └── worldloom_error.log.2026-11-17
 ├── staging/
 ├── tests/
 │   ├── js/
@@ -724,6 +768,9 @@ WorldLoom/
 │   │   │   └── rules-working-workspace.test.mjs
 │   │   └── vendor-assets.test.mjs
 │   ├── python/
+│   │   ├── catalog/
+│   │   │   ├── __init__.py
+│   │   │   └── test_npc_catalog.py
 │   │   ├── characters/
 │   │   │   ├── test_content_selection.py
 │   │   │   ├── test_effect_service.py
@@ -749,7 +796,12 @@ WorldLoom/
 │   │   │   ├── test_split_protection.py
 │   │   │   └── test_system_book_commands.py
 │   │   ├── games/
+│   │   │   ├── test_chat.py
 │   │   │   └── test_game_state_services.py
+│   │   ├── maps/
+│   │   │   ├── __init__.py
+│   │   │   ├── test_audio_zone_service.py
+│   │   │   └── test_scene_service.py
 │   │   ├── rules/
 │   │   │   ├── __init__.py
 │   │   │   ├── pg_support.py
@@ -782,9 +834,13 @@ WorldLoom/
 │   ├── context_pack.py
 │   ├── delete_empty_files.py
 │   ├── project_tree.py
+│   ├── schema_drift_probe.py
+│   ├── seed_dev_game.py
 │   └── vendor-assets.js
 ├── .env.example
 ├── .gitignore
+├── .pytest_full.log
+├── .pytest_full2.log
 ├── alembic.ini
 ├── amvera.yml
 ├── context_files_example.txt

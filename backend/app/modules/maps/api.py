@@ -15,9 +15,22 @@ from backend.app.modules.auth.dependencies import get_current_user
 from backend.app.modules.maps.errors import MapCommitOutcomeUnknown
 from backend.app.modules.maps.schemas import FogOfWarRecalcIn, FogOfWarRecalcOut, HexGridGenerateIn, MapCreate, MapDeletionRead
 from backend.app.modules.maps.schemas import MapGameTargetIn, MapGridSettings, MapLayerRead, MapPreviewIn, MapRead, MapUpdate, MapVisibilitySettings
+from backend.app.modules.maps.schemas import AudioZoneCreate, AudioZoneRead, AudioZoneUpdate
+from backend.app.modules.maps.scene_schemas import (
+    SceneCreate,
+    SceneHexVisibilityRead,
+    SceneHexVisibilityUpdate,
+    SceneRead,
+    SceneTokenCreate,
+    SceneTokenRead,
+    SceneTokenUpdate,
+    SceneUpdate,
+)
 from backend.app.modules.maps.services import map_image_service as images
 from backend.app.modules.maps.services import map_management_service as management
 from backend.app.modules.maps.services import map_preview_service as previews
+from backend.app.modules.maps.services import audio_zone_service as audio_zones
+from backend.app.modules.maps.services import scene_service as scenes
 from backend.app.modules.users.models.user import User
 from backend.app.web.csrf import enforce_csrf
 from backend.app.web.exception_handlers import MapErrorRoute
@@ -252,3 +265,128 @@ async def get_map_hex_grid(map_id: UUID, actor_id: ActorId, session: OperationSe
 		content={"map_id": str(map_id), "cells": cells},
 		headers={"Cache-Control": "private, no-store"},
 	)
+
+
+# --------------------------------------------------------------------------- #
+#  Пространственные аудиозоны
+# --------------------------------------------------------------------------- #
+
+@router.get("/{map_id}/audio-zones", response_model=list[AudioZoneRead], operation_id="listAudioZones")
+async def list_audio_zones(map_id: UUID, actor_id: ActorId, session: OperationSession) -> list[AudioZoneRead]:
+	zones = await audio_zones.list_zones_for_map(session, map_id, actor_id)
+	return [AudioZoneRead.model_validate(zone) for zone in zones]
+
+
+@router.post("/{map_id}/audio-zones", response_model=AudioZoneRead, status_code=201,
+	operation_id="createAudioZone", dependencies=WRITE_DEPENDENCIES)
+async def create_audio_zone(map_id: UUID, data: AudioZoneCreate, actor_id: ActorId, session: OperationSession) -> AudioZoneRead:
+	zone = await audio_zones.create_zone(session, map_id, actor_id, data)
+	return AudioZoneRead.model_validate(zone)
+
+
+@router.get("/{map_id}/audio-zones/{zone_id}", response_model=AudioZoneRead, operation_id="getAudioZone")
+async def get_audio_zone(map_id: UUID, zone_id: UUID, actor_id: ActorId, session: OperationSession) -> AudioZoneRead:
+	zone = await audio_zones.get_zone(session, map_id, zone_id, actor_id)
+	return AudioZoneRead.model_validate(zone)
+
+
+@router.patch("/{map_id}/audio-zones/{zone_id}", response_model=AudioZoneRead,
+	operation_id="updateAudioZone", dependencies=WRITE_DEPENDENCIES)
+async def update_audio_zone(map_id: UUID, zone_id: UUID, data: AudioZoneUpdate, actor_id: ActorId,
+		session: OperationSession) -> AudioZoneRead:
+	zone = await audio_zones.update_zone(session, map_id, zone_id, actor_id, data)
+	return AudioZoneRead.model_validate(zone)
+
+
+@router.delete("/{map_id}/audio-zones/{zone_id}", status_code=204,
+	operation_id="deleteAudioZone", dependencies=WRITE_DEPENDENCIES)
+async def delete_audio_zone(map_id: UUID, zone_id: UUID, actor_id: ActorId, session: OperationSession) -> Response:
+	await audio_zones.delete_zone(session, map_id, zone_id, actor_id)
+	return Response(status_code=204)
+
+
+# --------------------------------------------------------------------------- #
+#  Сцены
+# --------------------------------------------------------------------------- #
+
+@router.get("/{map_id}/scenes", response_model=list[SceneRead], operation_id="listScenes")
+async def list_scenes(map_id: UUID, actor_id: ActorId, session: OperationSession) -> list[SceneRead]:
+	items = await scenes.list_scenes_for_map(session, map_id, actor_id)
+	return [SceneRead.model_validate(item) for item in items]
+
+
+@router.post("/{map_id}/scenes", response_model=SceneRead, status_code=201,
+	operation_id="createScene", dependencies=WRITE_DEPENDENCIES)
+async def create_scene(map_id: UUID, data: SceneCreate, actor_id: ActorId, session: OperationSession) -> SceneRead:
+	scene = await scenes.create_scene(session, map_id, actor_id, data)
+	return SceneRead.model_validate(scene)
+
+
+@router.get("/{map_id}/scenes/{scene_id}", response_model=SceneRead, operation_id="getScene")
+async def get_scene(map_id: UUID, scene_id: UUID, actor_id: ActorId, session: OperationSession) -> SceneRead:
+	scene = await scenes.get_scene(session, scene_id, actor_id, map_id)
+	return SceneRead.model_validate(scene)
+
+
+@router.patch("/{map_id}/scenes/{scene_id}", response_model=SceneRead,
+	operation_id="updateScene", dependencies=WRITE_DEPENDENCIES)
+async def update_scene(map_id: UUID, scene_id: UUID, data: SceneUpdate, actor_id: ActorId,
+		session: OperationSession) -> SceneRead:
+	scene = await scenes.update_scene(session, scene_id, actor_id, data, map_id)
+	return SceneRead.model_validate(scene)
+
+
+@router.delete("/{map_id}/scenes/{scene_id}", status_code=204,
+	operation_id="deleteScene", dependencies=WRITE_DEPENDENCIES)
+async def delete_scene(map_id: UUID, scene_id: UUID, actor_id: ActorId, session: OperationSession) -> Response:
+	await scenes.delete_scene(session, scene_id, actor_id, map_id)
+	return Response(status_code=204)
+
+
+@router.get("/{map_id}/scenes/{scene_id}/hex-visibility",
+	response_model=list[SceneHexVisibilityRead], operation_id="listSceneHexVisibility")
+async def list_scene_hex_visibility(map_id: UUID, scene_id: UUID, actor_id: ActorId,
+		session: OperationSession) -> list[SceneHexVisibilityRead]:
+	items = await scenes.get_scene_hex_visibility(session, scene_id, actor_id, map_id)
+	return [SceneHexVisibilityRead.model_validate(item) for item in items]
+
+
+@router.put("/{map_id}/scenes/{scene_id}/hex-visibility/{hex_id}",
+	response_model=SceneHexVisibilityRead, operation_id="updateSceneHexVisibility",
+	dependencies=WRITE_DEPENDENCIES)
+async def update_scene_hex_visibility(map_id: UUID, scene_id: UUID, hex_id: UUID,
+		data: SceneHexVisibilityUpdate, actor_id: ActorId, session: OperationSession) -> SceneHexVisibilityRead:
+	entry = await scenes.update_scene_hex_visibility(session, scene_id, hex_id, actor_id, data, map_id)
+	return SceneHexVisibilityRead.model_validate(entry)
+
+
+@router.get("/{map_id}/scenes/{scene_id}/tokens", response_model=list[SceneTokenRead],
+	operation_id="listSceneTokens")
+async def list_scene_tokens(map_id: UUID, scene_id: UUID, actor_id: ActorId,
+		session: OperationSession) -> list[SceneTokenRead]:
+	items = await scenes.list_scene_tokens(session, scene_id, actor_id, map_id)
+	return [SceneTokenRead.model_validate(item) for item in items]
+
+
+@router.post("/{map_id}/scenes/{scene_id}/tokens", response_model=SceneTokenRead, status_code=201,
+	operation_id="createSceneToken", dependencies=WRITE_DEPENDENCIES)
+async def create_scene_token(map_id: UUID, scene_id: UUID, data: SceneTokenCreate,
+		actor_id: ActorId, session: OperationSession) -> SceneTokenRead:
+	token = await scenes.create_scene_token(session, scene_id, actor_id, data, map_id)
+	return SceneTokenRead.model_validate(token)
+
+
+@router.patch("/{map_id}/scenes/{scene_id}/tokens/{token_id}", response_model=SceneTokenRead,
+	operation_id="updateSceneToken", dependencies=WRITE_DEPENDENCIES)
+async def update_scene_token(map_id: UUID, scene_id: UUID, token_id: UUID, data: SceneTokenUpdate,
+		actor_id: ActorId, session: OperationSession) -> SceneTokenRead:
+	token = await scenes.update_scene_token(session, token_id, scene_id, actor_id, data, map_id)
+	return SceneTokenRead.model_validate(token)
+
+
+@router.delete("/{map_id}/scenes/{scene_id}/tokens/{token_id}", status_code=204,
+	operation_id="deleteSceneToken", dependencies=WRITE_DEPENDENCIES)
+async def delete_scene_token(map_id: UUID, scene_id: UUID, token_id: UUID, actor_id: ActorId,
+		session: OperationSession) -> Response:
+	await scenes.delete_scene_token(session, token_id, scene_id, actor_id, map_id)
+	return Response(status_code=204)

@@ -441,7 +441,7 @@ async def migrate_system_rulebook_route(
 		rules_json = draft["rules_json"]
 		rulebook = rules_json.get("rulebook") if isinstance(rules_json, dict) else None
 
-		if not isinstance(rulebook, dict):
+		if not isinstance(rulebook, dict) or not rulebook:
 			raise HTTPException(
 				status_code=422,
 				detail="В черновике правил отсутствует раздел rulebook с текстами",

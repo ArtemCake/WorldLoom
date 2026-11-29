@@ -154,6 +154,9 @@ class Game(Base):
 		passive_deletes=True,
 		lazy="selectin",
 	)
+	scenes: Mapped[list["GameScene"]] = relationship(
+		"GameScene", back_populates="game", cascade="all, delete-orphan",
+	)
 
 	def __repr__(self) -> str:
 		return _identity_repr(self, label="Game")
@@ -386,6 +389,9 @@ class Session(Base):
 		back_populates="session",
 		cascade="save-update, merge",
 		passive_deletes=True,
+	)
+	scenes: Mapped[list["GameScene"]] = relationship(
+		"GameScene", back_populates="session", cascade="save-update, merge",
 	)
 	dice_rolls: Mapped[list["DiceRoll"]] = relationship(
 		"DiceRoll",

@@ -16,11 +16,17 @@ from uuid import uuid4
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
+from dotenv import load_dotenv
 from sqlalchemy import text
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
+
+# data/.env — тот же источник настроек, что и у приложения. Загружаем его
+# при импорте модуля, чтобы pg-тесты находили WORLDLOOM_RULES_TEST_URL и
+# под pytest, и под unittest. Явно заданная переменная окружения приоритетна.
+load_dotenv(Path(__file__).resolve().parents[3] / "data" / ".env", override=False)
 
 MIGRATIONS_DIR = Path(__file__).resolve().parents[3] / "backend" / "db_migrations"
 

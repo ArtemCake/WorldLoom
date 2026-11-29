@@ -30,25 +30,3 @@ class AppError(Exception):
 		)
 
 		super().__init__(self.message)
-
-class AuthenticationRequiredError(AppError):
-	"""Для операции требуется авторизованный пользователь."""
-
-	code: ClassVar[str] = "authentication_required"
-	default_message: ClassVar[str] = (
-		"Требуется авторизованный пользователь."
-	)
-
-class NotFoundError(AppError):
-	"""Ресурс не найден либо его существование не раскрывается."""
-
-	code: ClassVar[str] = "not_found"
-	default_message: ClassVar[str] = "Ресурс не найден."
-
-class ConflictError(AppError):
-	"""Операция конфликтует с текущим состоянием данных."""
-
-	code: ClassVar[str] = "conflict"
-	default_message: ClassVar[str] = (
-		"Операция конфликтует с текущим состоянием данных."
-	)

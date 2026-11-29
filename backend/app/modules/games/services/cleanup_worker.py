@@ -30,8 +30,6 @@ from backend.app.modules.maps.services import map_management_service as manageme
 
 
 log = logging.getLogger(__name__)
-_JOBS = GameDeletionJob.__table__
-SessionFactory = Callable[[], AsyncSession]
 SessionProvider = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 def _require_positive_integer(value: int, label: str) -> None:
@@ -59,60 +57,6 @@ async def _execute_cleanup(plan: dict[str, Any], root: Path) -> None:
 	"""Не освобождать транзакцию, пока файловый поток не завершился."""
 	task = asyncio.create_task(asyncio.to_thread(map_cleanup_service.execute_plan, plan, root=root))
 	await _wait_until_finished(task)
-
-async def finish_cleanup_job(session_factory: SessionFactory, game_id: UUID, master_id: UUID, *, root: Path) -> None:
-	"""Сохранённый интерфейс обработки одной игры с проверкой её владельца."""
-
-	async def finish() -> None:
-		async with session_factory() as session:
-			async with session.begin():
-				await game_deletion_service.finish_cleanup(session, game_id, master_id, _execute_cleanup, root=root)
-
-	await _wait_until_finished(asyncio.create_task(finish()))
-
-async def process_cleanup_batch(session_factory: SessionFactory, *, root: Path, batch_size: int = 100) -> int:
-	"""Сохранённый интерфейс разовой обработки начальной порции игр.
-
-	Для постоянного обхода используется GameCleanupWorker.
-	Повторные отдельные вызовы этой функции не сохраняют позицию обхода.
-	"""
-	_require_positive_integer(batch_size, "размер пакета")
-
-	async with session_factory() as session:
-		async with session.begin():
-			result = await session.execute(
-				select(_JOBS.c.game_id, _JOBS.c.master_id)
-				.where(_JOBS.c.cleanup_complete.is_(False))
-				.order_by(_JOBS.c.created_at, _JOBS.c.game_id)
-				.limit(batch_size)
-			)
-			pending = [(row.game_id, row.master_id) for row in result.all()]
-
-	completed = 0
-
-	for game_id, master_id in pending:
-		try:
-			await finish_cleanup_job(session_factory, game_id, master_id, root=root)
-		except asyncio.CancelledError:
-			raise
-		except Exception as error:
-			log.error("Не удалось завершить очистку игры %s. Тип ошибки: %s", game_id, type(error).__name__)
-		else:
-			completed += 1
-
-	return completed
-
-async def run_cleanup_worker(session_factory: SessionFactory, *, root: Path, interval_seconds: int = 60, batch_size: int = 100) -> None:
-	"""Сохранённый интерфейс постоянной обработки игр до отмены вызывающей задачи."""
-	_require_positive_integer(interval_seconds, "интервал повторной обработки")
-	_require_positive_integer(batch_size, "размер пакета")
-	worker = GameCleanupWorker(session_factory, root=root, interval_seconds=interval_seconds, batch_size=batch_size)
-	worker.start()
-
-	try:
-		await worker.wait()
-	finally:
-		await worker.aclose()
 
 @dataclass(frozen=True, slots=True)
 class CleanupBatchResult:

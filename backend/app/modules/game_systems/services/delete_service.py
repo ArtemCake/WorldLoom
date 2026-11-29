@@ -211,20 +211,6 @@ async def _reject_references(session: AsyncSession, system_ids: list[UUID], *, r
 			blockers=tuple(dict.fromkeys(blockers)),
 		)
 
-async def assert_no_extra_system_content(session: AsyncSession, system_ids: list[UUID]) -> None:
-	"""Проверить прямые зависимости перед будущим удалением цепочки.
-
-	Эта операция не проверяет права, не блокирует системы и не является
-	разрешением на удаление. Вызывающий исполнитель обязан отдельно
-	проверить доступ, стабилизировать граф и обработать известные связи.
-	"""
-	system_ids = _prepare(session, system_ids)
-
-	if not system_ids:
-		return
-
-	await _reject_references(session, system_ids, removal_chain=True)
-
 async def delete_game_system(session: AsyncSession, system_id: UUID) -> dict[str, Any]:
 	"""Удалить свободную систему и черновик в транзакции вызывающего слоя."""
 	_prepare(session, [system_id])

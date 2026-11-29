@@ -39,11 +39,6 @@ class ContentSelectionRead(SheetSelectionModel):
 	applied_at: datetime
 
 
-class ContentSelectionsRead(SheetSelectionModel):
-	"""Пакет активных выборов."""
-
-	items: list[ContentSelectionRead]
-
 
 # ---------- гранты и происхождение (§9, §14.1) ----------
 
@@ -71,35 +66,4 @@ class ContentGrantIn(SheetSelectionModel):
 	previous_value: int = Field(default=0)
 
 
-class ContentGrantRead(SheetSelectionModel):
-	"""Чтение применённого гранта."""
 
-	id: UUID
-	code: str
-	source_type: str
-	source_id: UUID | None
-	mode: str
-	amount: int
-	previous_value: int
-
-
-class ContentWithdrawalRead(SheetSelectionModel):
-	"""Чтение отозванного гранта."""
-
-	code: str
-	source_type: str
-	amount: int
-	previous_value: int
-	mode: str
-
-
-class ProvenanceRead(SheetSelectionModel):
-	"""Полное происхождение свойства."""
-
-	id: UUID
-	code: str
-	source_type: str
-	source_id: UUID | None
-	mode: str
-	amount: int
-	previous_value: int

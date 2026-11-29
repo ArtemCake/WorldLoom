@@ -135,12 +135,6 @@ class GameSystemRulesDraftUpdate(RulesModel):
 class GameSystemRulesPublish(RulesModel):
 	expected_revision: int = Field(ge=1)
 
-class GameRulesVersionBind(RulesModel):
-	rules_version_id: TransportUUID
-
-	# null означает ожидание отсутствующей закреплённой версии.
-	expected_rules_version_id: TransportUUID | None = Field(...)
-
 class GameSystemRulesDraftRead(RulesModel):
 	model_config = ConfigDict(
 		from_attributes=True,

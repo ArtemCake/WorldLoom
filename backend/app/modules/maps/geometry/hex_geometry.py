@@ -6,8 +6,6 @@ from dataclasses import dataclass
 
 """Геометрия гекс-сетки без зависимости от БД и игровых систем."""
 
-AXIAL_DIRECTIONS = [(1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1)]
-
 def axial_to_cube(q: int, r: int) -> tuple[int, int, int]:
 	return q, -q - r, r
 
@@ -19,9 +17,6 @@ def cube_distance(a: tuple[float, float, float], b: tuple[float, float, float]) 
 
 def axial_distance(a: tuple[int, int], b: tuple[int, int]) -> int:
 	return cube_distance(axial_to_cube(*a), axial_to_cube(*b))
-
-def axial_neighbors(q: int, r: int) -> list[tuple[int, int]]:
-	return [(q + dq, r + dr) for dq, dr in AXIAL_DIRECTIONS]
 
 def offset_to_axial_oddr(col: int, row: int) -> tuple[int, int]:
 	"""Перевести координаты нечётных смещённых строк в axial."""

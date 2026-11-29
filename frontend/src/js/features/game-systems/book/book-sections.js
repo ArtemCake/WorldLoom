@@ -52,26 +52,6 @@ export function isBookMechanicChapter(code) {
     return mechanicCodes.has(code);
 }
 
-export function bookMechanicChapterTitle(code) {
-    const chapter = BOOK_MECHANIC_CHAPTERS.find((item) => item.code === code);
-
-    if (!chapter) {
-        throw new Error('Неизвестная глава механики.');
-    }
-
-    return chapter.title;
-}
-
-export function bookRuleSectionTitle(code) {
-    const section = BOOK_RULE_SECTIONS.find((item) => item.code === code);
-
-    if (!section) {
-        throw new Error('Неизвестный смысловой раздел книги.');
-    }
-
-    return section.title;
-}
-
 export function bookParameterId(kind, code) {
     if (!Object.hasOwn(BOOK_PARAMETER_KINDS, kind)) {
         throw new Error('Неизвестный тип параметра.');
@@ -113,33 +93,6 @@ export function getBookKindEntries(rules, kind) {
 
 export function findBookKindEntry(rules, kind, id) {
     return getBookKindEntries(rules, kind).find((entry) => entry.id === id) ?? null;
-}
-
-// Параметры, привязанные к смысловому разделу книги.
-// Используется только при переносе параметра между главами текста.
-export function getBookSectionEntries(rules, chapter) {
-    if (!isBookRuleSection(chapter) || !rules) return [];
-
-    const entries = [];
-
-    for (const [kind, collection] of Object.entries(ruleCollections(rules))) {
-        for (const [code, definition] of Object.entries(collection)) {
-            const sectionTitle = ruleSectionTitle(definition);
-            const sectionCode = sectionByTitle.get(sectionTitle) ?? 'other_parameters';
-
-            if (sectionCode !== chapter) continue;
-
-            const id = bookParameterId(kind, code);
-
-            entries.push({id, kind, code, definition, sectionTitle});
-        }
-    }
-
-    return entries;
-}
-
-export function findBookSectionEntry(rules, chapter, id) {
-    return getBookSectionEntries(rules, chapter).find((entry) => entry.id === id) ?? null;
 }
 
 export function bookParameterLabel(entry) {

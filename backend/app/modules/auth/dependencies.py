@@ -122,16 +122,3 @@ async def get_optional_user(request: Request, session: AsyncSession = Depends(ge
 		if exc.status_code != status.HTTP_401_UNAUTHORIZED:
 			raise
 		return None
-
-async def require_verified_user(user: User = Depends(get_current_user)) -> User:
-	"""Дополнительно потребовать подтверждённую почту."""
-	if not user.is_email_verified:
-		raise HTTPException(
-			status_code=status.HTTP_403_FORBIDDEN,
-			detail=(
-				"Подтвердите email, чтобы получить доступ "
-				"к этой операции"
-			),
-		)
-
-	return user

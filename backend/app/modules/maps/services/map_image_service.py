@@ -207,13 +207,6 @@ def _remove_background(image_key: UUID | str, *, root: Path) -> None:
 	except ValueError as exc:
 		raise InvalidMapImageKey("Недопустимый путь изображения карты") from exc
 
-async def remove_background(image_key: UUID | str, *, root: Path) -> None:
-	"""Дождаться удаления; ошибки доступа журналировать, как в исходнике."""
-	try:
-		await _run_file_change(lambda: _remove_background(image_key, root=root))
-	except OSError:
-		log.exception("Не удалось очистить файл фона карты %s", image_key)
-
 async def replace_background(image_key: UUID | str, contents: bytes, *, root: Path) -> FileReplacement:
 	"""Заменить фон; вернуть объект для отката или завершения."""
 	try:

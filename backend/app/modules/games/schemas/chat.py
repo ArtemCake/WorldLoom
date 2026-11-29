@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 
 ChatType = Literal["global", "scene", "private"]
@@ -61,7 +61,3 @@ class MessageRead(BaseModel):
 	deleted_for_players: bool
 	created_at: datetime
 
-
-class MessageListRead(BaseModel):
-	messages: list[MessageRead]
-	total: int

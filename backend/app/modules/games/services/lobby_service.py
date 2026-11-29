@@ -114,26 +114,6 @@ async def get_game(session: AsyncSession, game_id: UUID, user_id: UUID) -> Game:
 
 	return game
 
-async def get_session_for_user(session: AsyncSession, session_id: UUID, user_id: UUID, *, require_active: bool = False) -> GameSession:
-	_require_clean_session(session)
-	statement = (
-		select(GameSession)
-		.where(GameSession.id == session_id)
-		.options(lazyload("*"))
-		.execution_options(populate_existing=True)
-	)
-	game_session = (await session.execute(statement)).scalar_one_or_none()
-
-	if game_session is None:
-		raise errors.GameSessionNotFound("Сессия не найдена")
-
-	await get_game(session, game_session.game_id, user_id)
-
-	if require_active and not game_session.is_active:
-		raise errors.GameStateConflict("Игровая сессия завершена")
-
-	return game_session
-
 async def list_party(session: AsyncSession, game_id: UUID, user_id: UUID) -> list[Party]:
 	await get_game(session, game_id, user_id)
 	statement = (

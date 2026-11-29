@@ -990,8 +990,8 @@ export function mountRulesBook(host, {state, request, systemId = null, manager =
 					readAttributes(settings, snapshot.document.rules, selectedCode);
 				}
 			} else if (code === 'main') {
-				readAttributes(settings, snapshot.document.rules, null);
-			} else if (code === 'basis') {
+				renderMetadata();
+		} else if (code === 'basis') {
 				mountBookSystemCopy(settings, {state, request, systemId});
 			} else if (code === 'design') {
 				paragraph(settings, 'Дизайн книги подключим следующим этапом.');
@@ -1149,7 +1149,12 @@ export function mountRulesBook(host, {state, request, systemId = null, manager =
 
 	observer.observe(document.documentElement, {childList: true, subtree: true});
 	openChapter(state.read().chapter, false);
-	showScreen('cabinet');
+
+	// В режиме создания книга сразу открывается на форме «Об игровой системе»
+	// (поле названия), а не на пустом шкафе глав.
+	if (state.read().mode !== 'create') {
+		showScreen('cabinet');
+	}
 
 	return {
 		destroy,

@@ -1,107 +1,107 @@
 {
   "../node_modules/pixi.js/lib/environment-browser/browserAll.mjs": {
-    "file": "assets/js/browserAll-B5_qp5LV.js",
+    "file": "assets/js/browserAll-DH9cTGEo.js",
     "name": "browserAll",
     "src": "../node_modules/pixi.js/lib/environment-browser/browserAll.mjs",
     "isDynamicEntry": true,
     "imports": [
-      "_index-ChX7wqIh.js",
+      "_index-CCERAYIv.js",
       "../node_modules/pixi.js/lib/environment-webworker/webworkerAll.mjs",
       "src/js/main.js",
-      "_getPo2TextureFromSource-BK7JRwsO.js",
-      "_Filter-4affNm9Z.js"
+      "_getPo2TextureFromSource-CMTKgidS.js",
+      "_Filter-sZZJvfg7.js"
     ]
   },
   "../node_modules/pixi.js/lib/environment-webworker/webworkerAll.mjs": {
-    "file": "assets/js/webworkerAll-Bi298D4X.js",
+    "file": "assets/js/webworkerAll-Bi6ped8M.js",
     "name": "webworkerAll",
     "src": "../node_modules/pixi.js/lib/environment-webworker/webworkerAll.mjs",
     "isDynamicEntry": true,
     "imports": [
-      "_index-ChX7wqIh.js",
-      "_getPo2TextureFromSource-BK7JRwsO.js",
-      "_Filter-4affNm9Z.js",
+      "_index-CCERAYIv.js",
+      "_getPo2TextureFromSource-CMTKgidS.js",
+      "_Filter-sZZJvfg7.js",
       "src/js/main.js"
     ]
   },
   "../node_modules/pixi.js/lib/rendering/renderers/canvas/CanvasRenderer.mjs": {
-    "file": "assets/js/CanvasRenderer-CCC3QddO.js",
+    "file": "assets/js/CanvasRenderer-sldQJA2E.js",
     "name": "CanvasRenderer",
     "src": "../node_modules/pixi.js/lib/rendering/renderers/canvas/CanvasRenderer.mjs",
     "isDynamicEntry": true,
     "imports": [
-      "_index-ChX7wqIh.js",
-      "_RenderTargetSystem-D804zKbR.js",
-      "_getPo2TextureFromSource-BK7JRwsO.js",
-      "_stored-game-map-BleEVBh0.js",
+      "_index-CCERAYIv.js",
+      "_RenderTargetSystem-BIuuAfW0.js",
+      "_getPo2TextureFromSource-CMTKgidS.js",
+      "_stored-game-map-C_ompQty.js",
       "src/js/main.js",
-      "_Filter-4affNm9Z.js"
+      "_Filter-sZZJvfg7.js"
     ]
   },
   "../node_modules/pixi.js/lib/rendering/renderers/gl/WebGLRenderer.mjs": {
-    "file": "assets/js/WebGLRenderer-Bp7lLPag.js",
+    "file": "assets/js/WebGLRenderer-al-jpgAX.js",
     "name": "WebGLRenderer",
     "src": "../node_modules/pixi.js/lib/rendering/renderers/gl/WebGLRenderer.mjs",
     "isDynamicEntry": true,
     "imports": [
-      "_index-ChX7wqIh.js",
-      "_getTexelRangeRects-BBBpy4gd.js",
-      "_stored-game-map-BleEVBh0.js",
-      "_RenderTargetSystem-D804zKbR.js",
+      "_index-CCERAYIv.js",
+      "_getTexelRangeRects-Bi8mjEzc.js",
+      "_stored-game-map-C_ompQty.js",
+      "_RenderTargetSystem-BIuuAfW0.js",
       "src/js/main.js",
-      "_getPo2TextureFromSource-BK7JRwsO.js",
-      "_Filter-4affNm9Z.js"
+      "_getPo2TextureFromSource-CMTKgidS.js",
+      "_Filter-sZZJvfg7.js"
     ]
   },
   "../node_modules/pixi.js/lib/rendering/renderers/gpu/WebGPURenderer.mjs": {
-    "file": "assets/js/WebGPURenderer-GK75d6V-.js",
+    "file": "assets/js/WebGPURenderer-D7OeM93P.js",
     "name": "WebGPURenderer",
     "src": "../node_modules/pixi.js/lib/rendering/renderers/gpu/WebGPURenderer.mjs",
     "isDynamicEntry": true,
     "imports": [
-      "_index-ChX7wqIh.js",
-      "_getTexelRangeRects-BBBpy4gd.js",
-      "_stored-game-map-BleEVBh0.js",
-      "_RenderTargetSystem-D804zKbR.js",
-      "_getPo2TextureFromSource-BK7JRwsO.js",
+      "_index-CCERAYIv.js",
+      "_getTexelRangeRects-Bi8mjEzc.js",
+      "_stored-game-map-C_ompQty.js",
+      "_RenderTargetSystem-BIuuAfW0.js",
+      "_getPo2TextureFromSource-CMTKgidS.js",
       "src/js/main.js",
-      "_Filter-4affNm9Z.js"
+      "_Filter-sZZJvfg7.js"
     ]
   },
-  "_Filter-4affNm9Z.js": {
-    "file": "assets/js/Filter-4affNm9Z.js",
+  "_Filter-sZZJvfg7.js": {
+    "file": "assets/js/Filter-sZZJvfg7.js",
     "name": "Filter",
     "imports": [
-      "_index-ChX7wqIh.js"
+      "_index-CCERAYIv.js"
     ]
   },
-  "_RenderTargetSystem-D804zKbR.js": {
-    "file": "assets/js/RenderTargetSystem-D804zKbR.js",
+  "_RenderTargetSystem-BIuuAfW0.js": {
+    "file": "assets/js/RenderTargetSystem-BIuuAfW0.js",
     "name": "RenderTargetSystem",
     "imports": [
-      "_index-ChX7wqIh.js",
-      "_stored-game-map-BleEVBh0.js",
-      "_Filter-4affNm9Z.js",
-      "_getPo2TextureFromSource-BK7JRwsO.js"
+      "_index-CCERAYIv.js",
+      "_stored-game-map-C_ompQty.js",
+      "_Filter-sZZJvfg7.js",
+      "_getPo2TextureFromSource-CMTKgidS.js"
     ]
   },
-  "_getPo2TextureFromSource-BK7JRwsO.js": {
-    "file": "assets/js/getPo2TextureFromSource-BK7JRwsO.js",
+  "_getPo2TextureFromSource-CMTKgidS.js": {
+    "file": "assets/js/getPo2TextureFromSource-CMTKgidS.js",
     "name": "getPo2TextureFromSource",
     "imports": [
-      "_index-ChX7wqIh.js"
+      "_index-CCERAYIv.js"
     ]
   },
-  "_getTexelRangeRects-BBBpy4gd.js": {
-    "file": "assets/js/getTexelRangeRects-BBBpy4gd.js",
+  "_getTexelRangeRects-Bi8mjEzc.js": {
+    "file": "assets/js/getTexelRangeRects-Bi8mjEzc.js",
     "name": "getTexelRangeRects",
     "imports": [
-      "_index-ChX7wqIh.js",
-      "_stored-game-map-BleEVBh0.js"
+      "_index-CCERAYIv.js",
+      "_stored-game-map-C_ompQty.js"
     ]
   },
-  "_index-ChX7wqIh.js": {
-    "file": "assets/js/index-ChX7wqIh.js",
+  "_index-CCERAYIv.js": {
+    "file": "assets/js/index-CCERAYIv.js",
     "name": "index",
     "imports": [
       "src/js/main.js"
@@ -111,14 +111,14 @@
       "../node_modules/pixi.js/lib/environment-webworker/webworkerAll.mjs"
     ]
   },
-  "_stored-game-map-BleEVBh0.js": {
-    "file": "assets/js/stored-game-map-BleEVBh0.js",
+  "_stored-game-map-C_ompQty.js": {
+    "file": "assets/js/stored-game-map-C_ompQty.js",
     "name": "stored-game-map",
     "isDynamicEntry": true,
     "imports": [
-      "_index-ChX7wqIh.js",
+      "_index-CCERAYIv.js",
       "src/js/main.js",
-      "_getPo2TextureFromSource-BK7JRwsO.js"
+      "_getPo2TextureFromSource-CMTKgidS.js"
     ],
     "dynamicImports": [
       "../node_modules/pixi.js/lib/rendering/renderers/gpu/WebGPURenderer.mjs",
@@ -127,22 +127,22 @@
     ]
   },
   "src/js/features/maps/games/game-map-placement.js": {
-    "file": "assets/js/game-map-placement-DMdCcSXY.js",
+    "file": "assets/js/game-map-placement-DJwL2rpW.js",
     "name": "game-map-placement",
     "src": "src/js/features/maps/games/game-map-placement.js",
     "isDynamicEntry": true,
     "imports": [
-      "_index-ChX7wqIh.js",
+      "_index-CCERAYIv.js",
       "src/js/main.js"
     ]
   },
   "src/js/features/maps/rendering/stored-map-fog.js": {
-    "file": "assets/js/stored-map-fog-ByBNTgT2.js",
+    "file": "assets/js/stored-map-fog-DrMSdAKx.js",
     "name": "stored-map-fog",
     "src": "src/js/features/maps/rendering/stored-map-fog.js",
     "isDynamicEntry": true,
     "imports": [
-      "_index-ChX7wqIh.js",
+      "_index-CCERAYIv.js",
       "src/js/main.js"
     ]
   },
@@ -152,7 +152,7 @@
     "src": "src/js/main.js",
     "isEntry": true,
     "dynamicImports": [
-      "_stored-game-map-BleEVBh0.js",
+      "_stored-game-map-C_ompQty.js",
       "src/js/features/maps/games/game-map-placement.js",
       "src/js/features/maps/rendering/stored-map-fog.js"
     ]

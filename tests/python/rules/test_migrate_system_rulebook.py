@@ -18,7 +18,7 @@ import os
 import unittest
 from uuid import uuid4
 
-from sqlalchemy import func, insert, null, select, text, update
+from sqlalchemy import func, insert, null, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool

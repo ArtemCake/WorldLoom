@@ -25,7 +25,6 @@ const sections = [
 export const BOOK_RULE_SECTIONS = Object.freeze(sections.map((section) => Object.freeze(section)));
 
 const sectionCodes = new Set(BOOK_RULE_SECTIONS.map((section) => section.code));
-const sectionByTitle = new Map(BOOK_RULE_SECTIONS.map((section) => [section.title, section.code]));
 
 // Главы механики: навигация по техническому типу параметра.
 export const BOOK_MECHANIC_CHAPTERS = Object.freeze([

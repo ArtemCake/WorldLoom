@@ -3,8 +3,6 @@
 import { readBookTextContent, validateBookToc } from './draft-toc-data.js';
 import { applyDraftSourceCommand } from './draft-source-data.js';
 
-const SOURCE_FIELDS = ['title', 'publisher', 'locator', 'url', 'license_name', 'license_url', 'attribution'];
-
 function ensure(condition, message) {
     if (!condition) throw new TypeError(message);
 }

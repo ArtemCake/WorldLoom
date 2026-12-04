@@ -25,8 +25,6 @@ WorldLoom/
 │           ├── scripts/
 │           │   └── verify.mjs
 │           └── SKILL.md
-├── .gigacode/
-│   └── plans/
 ├── .pytest_cache/
 │   ├── v/
 │   │   └── cache/
@@ -35,25 +33,6 @@ WorldLoom/
 │   ├── .gitignore
 │   ├── CACHEDIR.TAG
 │   └── README.md
-├── audit/
-│   ├── _deep_dead_scan.py
-│   ├── _dogovor_text.txt
-│   ├── _etap_I.txt
-│   ├── _imports_tmp.py
-│   ├── _js_cand_verify.py
-│   ├── _js_dead_scan.mjs
-│   ├── _js_reach.mjs
-│   ├── _razdel_15.txt
-│   ├── _razdel_26.txt
-│   ├── _reach_tmp.py
-│   ├── _refs_tmp.py
-│   ├── _report_v2_text.txt
-│   ├── _tz_text.txt
-│   ├── _unused_exports_tmp.py
-│   ├── audit_styles.py
-│   ├── audit_usage.py
-│   ├── check_deps.py
-│   └── check_split_schema.py
 ├── backend/
 │   ├── app/
 │   │   ├── core/
@@ -420,14 +399,6 @@ WorldLoom/
 │   │   │   │       ├── fantasy-3.webp
 │   │   │   │       ├── fantasy-4.webp
 │   │   │   │       └── fantasy-5.webp
-│   │   │   ├── borders/
-│   │   │   │   ├── dark_fantasy/
-│   │   │   │   ├── general_fantasy/
-│   │   │   │   └── light_fantasy/
-│   │   │   ├── textures/
-│   │   │   │   ├── dark_fantasy/
-│   │   │   │   ├── general_fantasy/
-│   │   │   │   └── light_fantasy/
 │   │   │   ├── default-avatar.jpg
 │   │   │   └── favicon.ico
 │   │   └── js/
@@ -654,61 +625,80 @@ WorldLoom/
 │   │       │   └── _session-dice.scss
 │   │       ├── style.min.css
 │   │       └── style.scss
-│   └── templates/
-│       ├── admin/
-│       │   ├── audit.html
-│       │   ├── dashboard.html
-│       │   ├── reports.html
-│       │   └── users.html
-│       ├── auth/
-│       │   ├── forgot_password.html
-│       │   ├── login.html
-│       │   ├── register.html
-│       │   └── reset_password.html
-│       ├── emails/
-│       │   ├── password_reset.html
-│       │   └── verification_email.html
-│       ├── errors/
-│       │   └── not_found.html
-│       ├── game_systems/
-│       │   ├── book/
-│       │   │   └── book-templates.html
-│       │   ├── book.html
-│       │   └── catalog.html
-│       ├── games/
-│       │   ├── partials/
-│       │   │   ├── game_map.html
-│       │   │   ├── session_chat.html
-│       │   │   ├── session_combat.html
-│       │   │   ├── session_dice.html
-│       │   │   ├── session_management.html
-│       │   │   ├── session_tokens.html
-│       │   │   ├── token_create.html
-│       │   │   └── token_map_select.html
-│       │   ├── game_details.html
-│       │   ├── game_play.html
-│       │   └── games.html
-│       ├── home/
-│       │   └── index.html
-│       ├── legal/
-│       │   └── document.html
-│       ├── maps/
-│       │   ├── map_create.html
-│       │   ├── map_edit.html
-│       │   ├── map_management.html
-│       │   ├── map_sandbox.html
-│       │   ├── map_view.html
-│       │   └── maps.html
-│       ├── rules/
-│       │   ├── book-create.html
-│       │   ├── catalog.html
-│       │   └── workspace.html
-│       ├── shared/
-│       │   └── menu.html
-│       ├── users/
-│       │   └── profile.html
-│       └── base.html
-├── staging/
+│   ├── templates/
+│   │   ├── admin/
+│   │   │   ├── audit.html
+│   │   │   ├── dashboard.html
+│   │   │   ├── reports.html
+│   │   │   └── users.html
+│   │   ├── auth/
+│   │   │   ├── forgot_password.html
+│   │   │   ├── login.html
+│   │   │   ├── register.html
+│   │   │   └── reset_password.html
+│   │   ├── emails/
+│   │   │   ├── password_reset.html
+│   │   │   └── verification_email.html
+│   │   ├── errors/
+│   │   │   └── not_found.html
+│   │   ├── game_systems/
+│   │   │   ├── book/
+│   │   │   │   └── book-templates.html
+│   │   │   ├── book.html
+│   │   │   └── catalog.html
+│   │   ├── games/
+│   │   │   ├── partials/
+│   │   │   │   ├── game_map.html
+│   │   │   │   ├── session_chat.html
+│   │   │   │   ├── session_combat.html
+│   │   │   │   ├── session_dice.html
+│   │   │   │   ├── session_management.html
+│   │   │   │   ├── session_tokens.html
+│   │   │   │   ├── token_create.html
+│   │   │   │   └── token_map_select.html
+│   │   │   ├── game_details.html
+│   │   │   ├── game_play.html
+│   │   │   └── games.html
+│   │   ├── home/
+│   │   │   └── index.html
+│   │   ├── legal/
+│   │   │   └── document.html
+│   │   ├── maps/
+│   │   │   ├── map_create.html
+│   │   │   ├── map_edit.html
+│   │   │   ├── map_management.html
+│   │   │   ├── map_sandbox.html
+│   │   │   ├── map_view.html
+│   │   │   └── maps.html
+│   │   ├── rules/
+│   │   │   ├── book-create.html
+│   │   │   ├── catalog.html
+│   │   │   └── workspace.html
+│   │   ├── shared/
+│   │   │   └── menu.html
+│   │   ├── users/
+│   │   │   └── profile.html
+│   │   └── base.html
+│   └── uploads/
+│       └── private/
+│           ├── avatars/
+│           │   ├── Admin_b499dabd-5858-4622-b883-f7d9625373b6/
+│           │   │   └── Admin_5d193db7151142678f88c10f488b53b1ff8c8481ac5f45b184333dd2b3e9d264.png
+│           │   ├── Тест-Юзер_0831baf6-3f56-440f-a6a2-e2ff54c0ba9b/
+│           │   └── Тест-Юзер_3dfd4ad3-420c-49b2-8806-7fb3ffebb8ec/
+│           └── maps/
+├── logs/
+│   ├── uvicorn-check.log
+│   ├── worldloom.log
+│   ├── worldloom.log.2026-11-17
+│   ├── worldloom.log.2026-11-18
+│   ├── worldloom.log.2026-11-22
+│   ├── worldloom.log.2026-11-24
+│   ├── worldloom.log.2026-11-26
+│   ├── worldloom.log.2026-11-28
+│   ├── worldloom.log.2026-11-29
+│   ├── worldloom_error.log
+│   └── worldloom_error.log.2026-11-17
 ├── tests/
 │   ├── js/
 │   │   ├── book/
@@ -837,7 +827,6 @@ WorldLoom/
 ├── .gitignore
 ├── alembic.ini
 ├── amvera.yml
-├── context_files.txt
 ├── context_files_example.txt
 ├── LICENSE
 ├── main.py
@@ -845,9 +834,7 @@ WorldLoom/
 ├── package.json
 ├── README.md
 ├── rename-script.js
-├── requirements-dev.txt
 ├── requirements.txt
 ├── structure_ignore_example.txt
 ├── vite.config.js
-├── vite_command.txt
-└── WorldLoom.iml
+└── vite_command.txt

@@ -23,7 +23,6 @@ from backend.app.infrastructure.database.model_registry import configure_models
 # ("User", "Game", ...) до первого обращения к мапперам.
 configure_models()
 
-from backend.app.modules.catalog.models.character_building import Race
 from backend.app.modules.characters.errors import (
 	CharacterNotFound,
 	CharacterStateConflict,

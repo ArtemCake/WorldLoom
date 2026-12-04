@@ -49,18 +49,3 @@ class BookDraftContent(books.BookContent):
 
 		for node in own_texts:
 			node.content.ensure_publishable()
-
-class AddBookText(RulesContentModel):
-	type: Literal["add"] = "add"
-	node: BookTextNode
-
-class UpdateBookText(RulesContentModel):
-	type: Literal["update"] = "update"
-	key: Slug
-	content: ArticleContent
-
-class RemoveBookText(RulesContentModel):
-	type: Literal["remove"] = "remove"
-	key: Slug
-
-BookTextCommand = Annotated[AddBookText | UpdateBookText | RemoveBookText, Field(discriminator="type")]

@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from backend.app.modules.rules.schemas.articles import ArticleContent, RuleArticleVersionRead
 from backend.app.modules.rules.schemas.books import book_draft_content as contracts
 from backend.app.modules.rules.schemas.books.books import BookContent
-from backend.app.modules.rules.services.books.book_draft_commands import apply_book_text_command, read_book_draft_content
+from backend.app.modules.rules.services.books.book_draft_commands import read_book_draft_content
 from backend.app.modules.rules.services.books.book_draft_publication import collect_owned_texts, compile_book_publication
 
 
@@ -93,91 +93,6 @@ class BookDraftContentTests(unittest.TestCase):
 	def test_old_publication_contract_rejects_new_draft(self):
 		with self.assertRaises(ValidationError):
 			BookContent.model_validate(self.draft().model_dump(mode="python"))
-
-	def test_add_preserves_book_and_external_material(self):
-		before = self.previous.model_dump(mode="json")
-		command = contracts.AddBookText(node=self.text_node())
-		result = apply_book_text_command(self.previous, command)
-
-		self.assertEqual(len(result.toc), 2)
-		self.assertEqual(result.toc[0].model_dump(mode="json"), before["toc"][0])
-		self.assertEqual(result.introduction, self.previous.introduction)
-		self.assertEqual(self.previous.model_dump(mode="json"), before)
-
-	def test_duplicate_key_is_rejected(self):
-		command = contracts.AddBookText(node=self.text_node(key="external"))
-
-		with self.assertRaises(ValueError):
-			apply_book_text_command(self.previous, command)
-
-	def test_duplicate_position_is_rejected(self):
-		command = contracts.AddBookText(node=self.text_node(position=0))
-
-		with self.assertRaises(ValidationError):
-			apply_book_text_command(self.previous, command)
-
-	def test_missing_parent_is_rejected(self):
-		command = contracts.AddBookText(node=self.text_node(parent="missing"))
-
-		with self.assertRaises(ValidationError):
-			apply_book_text_command(self.previous, command)
-
-	def test_text_cannot_be_parent(self):
-		first = self.text_node()
-		second = self.text_node(key="child", position=0, parent="own")
-		source = self.draft()
-		command = contracts.AddBookText(node=second)
-
-		with self.assertRaises(ValidationError):
-			apply_book_text_command(source, command)
-
-		self.assertEqual(source.toc[1], first)
-
-	def test_update_preserves_location_and_custom_title(self):
-		chapter = {"kind": "chapter", "key": "main", "position": 0, "title": "Глава"}
-		own = self.text_node(position=7, parent="main", title="Название в оглавлении")
-		source = self.draft([chapter, own.model_dump(mode="python")])
-		content = ArticleContent(title="Новое название текста", body="Новый текст")
-		command = contracts.UpdateBookText(key="own", content=content)
-		result = apply_book_text_command(source, command)
-		updated = result.toc[1]
-
-		self.assertEqual(updated.key, own.key)
-		self.assertEqual(updated.parent_key, "main")
-		self.assertEqual(updated.position, 7)
-		self.assertEqual(updated.title, "Название в оглавлении")
-		self.assertEqual(updated.content.body, "Новый текст")
-		self.assertEqual(source.toc[1].content.body, "Текст")
-
-	def test_external_material_cannot_be_edited_as_owned_text(self):
-		content = ArticleContent(title="Подмена", body="Не применять")
-		command = contracts.UpdateBookText(key="external", content=content)
-
-		with self.assertRaises(ValueError):
-			apply_book_text_command(self.draft(), command)
-
-	def test_remove_preserves_other_nodes(self):
-		source = self.draft()
-		command = contracts.RemoveBookText(key="own")
-		result = apply_book_text_command(source, command)
-
-		self.assertEqual(len(result.toc), 1)
-		self.assertEqual(result.toc[0], source.toc[0])
-		self.assertEqual(len(source.toc), 2)
-
-	def test_missing_text_is_not_created_by_update(self):
-		content = ArticleContent(title="Раздел", body="Текст")
-		command = contracts.UpdateBookText(key="missing", content=content)
-
-		with self.assertRaises(ValueError):
-			apply_book_text_command(self.draft(), command)
-
-	def test_mutated_command_is_revalidated(self):
-		command = contracts.AddBookText(node=self.text_node())
-		command.node.position = -1
-
-		with self.assertRaises(ValidationError):
-			apply_book_text_command(self.previous, command)
 
 	def test_empty_text_can_exist_in_draft_but_blocks_publication(self):
 		own = self.text_node(body="   ")

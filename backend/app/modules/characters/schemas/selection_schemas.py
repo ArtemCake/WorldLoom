@@ -4,7 +4,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -26,17 +25,6 @@ class ContentSelectionIn(SheetSelectionModel):
 		pattern=r"^[a-z][a-z0-9_]*$",
 	)
 	source_id: UUID
-
-
-class ContentSelectionRead(SheetSelectionModel):
-	"""Чтение активного выбора."""
-
-	id: UUID
-	character_id: UUID
-	source_type: str
-	source_id: UUID
-	is_active: bool
-	applied_at: datetime
 
 
 

@@ -23,7 +23,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.modules.game_systems.errors import GameSystemNotFound, GameSystemDeletionBlocked, GameSystemRulesConflict, GameSystemRulesStorageError, InvalidGameSystemRules
 from backend.app.modules.game_systems.models.game_systems import (
     GameSystem,
-    HomebrewRule,
 )
 from backend.app.modules.game_systems.models.system_versions import (
     GameSystemMechanicDraft,
@@ -43,7 +42,6 @@ _VERSIONS = GameSystemMechanicVersion.__table__
 _TEXT_VERSIONS = GameSystemTextVersion.__table__
 _BUNDLES = GameSystemVersion.__table__
 _GAMES = Game.__table__
-_HOME_BREW_RULES = HomebrewRule.__table__
 
 _INCOMING_KEYS = text("""
     SELECT

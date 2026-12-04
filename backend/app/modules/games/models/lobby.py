@@ -296,26 +296,9 @@ class Invite(Base):
 		foreign_keys=[claimed_by],
 	)
 
-	@property
-	def is_expired(self) -> bool:
-		"""Сохранить прежнюю проверку времени и лимита использований."""
-		now = datetime.now(timezone.utc)
-		return (
-				self.expires_at <= now
-				or self.uses_current >= self.uses_limit
-		)
-
-	def consume(self) -> None:
-		"""Увеличить счётчик, если приглашение ещё доступно.
-
-		Сам метод не блокирует строку и не фиксирует транзакцию.
-		"""
-		if not self.is_expired:
-			self.uses_current += 1
-
 	def __repr__(self) -> str:
-		"""Не раскрывать токен, включая первичный ключ из ORM."""
-		return "<Invite(token=<hidden>)>"
+                """╨Э╨╡ ╤А╨░╤Б╨║╤А╤Л╨▓╨░╤В╤М ╤В╨╛╨║╨╡╨╜, ╨▓╨║╨╗╤О╤З╨░╤П ╨┐╨╡╤А╨▓╨╕╤З╨╜╤Л╨╣ ╨║╨╗╤О╤З ╨╕╨╖ ORM."""
+                return "<Invite(token=<hidden>)>"
 
 class Session(Base):
 	"""Отдельная игровая встреча внутри кампании."""

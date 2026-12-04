@@ -116,11 +116,3 @@ class MailTransport:
 		except Exception as exc:
 			log.error("Резервный SMTP не подтвердил отправку. Тип ошибки: %s", type(exc).__name__)
 			return False
-
-	async def send_system_alert(self, subject: str, html_body: str, admin_emails: list[str]) -> bool:
-		"""Попытаться отправить уведомление каждому из указанных администраторов."""
-		success = True
-		for email in admin_emails:
-			if not await self.send_email(email, subject, html_body):
-				success = False
-		return success

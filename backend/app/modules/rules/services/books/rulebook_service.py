@@ -26,7 +26,6 @@ from backend.app.modules.rules.schemas.books.book_working_draft import (
 )
 from backend.app.modules.rules.schemas.books.books import (
     BookContent,
-    RuleBookCreate,
 )
 from backend.app.modules.rules.schemas.system_books import SystemBookCreate
 from backend.app.modules.rules.services import system_books

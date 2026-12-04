@@ -5,7 +5,7 @@
 from __future__ import annotations
 from datetime import datetime
 from uuid import UUID, uuid4
-from sqlalchemy import (Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, inspect, text)
+from sqlalchemy import (Boolean, DateTime, ForeignKey, String, Text, inspect, text)
 from sqlalchemy.dialects.postgresql import (JSONB, UUID as PG_UUID)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.infrastructure.database.base import Base

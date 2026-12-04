@@ -29,8 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload
 
 from backend.app.modules.characters.errors import (
-	CharacterNotFound,
-	CharacterStateNotInitialized,
+        CharacterStateNotInitialized,
 	CharacterStateStorageError,
 	InvalidCharacterStateChange,
 )

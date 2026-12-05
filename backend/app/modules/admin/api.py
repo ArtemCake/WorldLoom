@@ -351,11 +351,11 @@ async def get_engine_removal_plan(engine_id: UUID, response: Response, session: 
 
 @router.post("/game-systems/editor/create", response_model=GameSystemEditorRead, status_code=201,
              operation_id="adminCreateGameSystemWithDraft", dependencies=[Depends(enforce_csrf)])
-async def create_system_with_draft(data: GameSystemEditorCreate, response: Response, session: SessionDependency) -> GameSystemEditorRead:
+async def create_system_with_draft(data: GameSystemEditorCreate, response: Response, session: SessionDependency, actor_id: ActorDependency) -> GameSystemEditorRead:
 	response.headers["Cache-Control"] = "no-store"
 
 	async with _rules_operation(session, write=True):
-		return await editor_service.create_system_with_draft(session, data)
+		return await editor_service.create_system_with_draft(session, data, owner_id=actor_id)
 
 @router.put("/game-systems/{system_id}/editor", response_model=GameSystemEditorRead, operation_id="adminSaveGameSystemWithDraft",
             dependencies=[Depends(enforce_csrf)])

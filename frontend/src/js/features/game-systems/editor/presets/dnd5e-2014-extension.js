@@ -1,6 +1,7 @@
 // frontend/src/js/features/game-systems/editor/presets/dnd5e-2014-extension.js
 
 import {applyDnd2014Rulebook} from './dnd5e-2014-rulebook.js';
+import {op, a, s, number, choice, derived, flag, resource, atLeast, equals, lookup, choose} from './preset-dsl.js';
 
 const SECTIONS = Object.freeze({
     creation: 'Создание персонажа',
@@ -157,110 +158,6 @@ const ARMOR = [
     [11, 'Наборный', 17, 0, 0],
     [12, 'Латы', 18, 0, 0]
 ];
-
-function op(operation, ...args) {
-    return {operation, arguments: args};
-}
-
-function a(code) {
-    return `attribute.${code}`;
-}
-
-function s(code) {
-    return `stat.${code}`;
-}
-
-function reserve(profile, kind, code) {
-    if (Object.hasOwn(profile.calculations[kind], code)) {
-        throw new Error(`Повторное определение параметра пресета: ${kind}.${code}`);
-    }
-}
-
-function number(profile, code, label, section, minimum, maximum, initial = 0, description = '') {
-    reserve(profile, 'attributes', code);
-
-    profile.calculations.attributes[code] = {
-        label,
-        section,
-        description,
-        min_value: minimum,
-        max_value: maximum
-    };
-
-    profile.initial_attributes[code] = initial;
-}
-
-function choice(profile, code, label, section, options, initial = 0, description = '') {
-    reserve(profile, 'attributes', code);
-
-    const choices = options.map(([value, title]) => ({value, label: title}));
-    const values = choices.map((item) => item.value);
-
-    profile.calculations.attributes[code] = {
-        label,
-        section,
-        description,
-        field_type: 'choice',
-        choices,
-        min_value: Math.min(...values),
-        max_value: Math.max(...values)
-    };
-
-    profile.initial_attributes[code] = initial;
-}
-
-function derived(profile, code, label, section, formula, description = '') {
-    reserve(profile, 'derived', code);
-
-    profile.calculations.derived[code] = {label, section, formula, description};
-}
-
-function flag(profile, code, label, section, description = '') {
-    choice(profile, code, label, section, [[0, 'Нет'], [1, 'Да']], 0, description);
-}
-
-function resource(profile, code, label, section, maximum, recovery = {}, initial = 'full', description = '') {
-    if (Object.hasOwn(profile.resources, code)) {
-        throw new Error(`Повторное определение ресурса пресета: ${code}`);
-    }
-
-    profile.resources[code] = {label, section, maximum, initial, recovery, description};
-}
-
-// Индикатор value >= threshold для целого неотрицательного значения.
-function atLeast(value, threshold) {
-    return op('min', 1, op('max', 0, op('sum', value, 1 - threshold)));
-}
-
-// Индикатор выбора конкретного целого значения.
-function equals(value, expected) {
-    return op('subtract', atLeast(value, expected), atLeast(value, expected + 1));
-}
-
-function lookup(value, rows) {
-    const terms = [rows[0]];
-
-    for (let index = 1; index < rows.length; index += 1) {
-        const difference = rows[index] - rows[index - 1];
-
-        if (difference !== 0) {
-            terms.push(op('multiply', difference, atLeast(value, index)));
-        }
-    }
-
-    // Не превышаем ограничение количества аргументов операции.
-    while (terms.length > 16) {
-        terms.splice(0, 16, op('sum', ...terms.slice(0, 16)));
-    }
-
-    return op('sum', ...terms);
-}
-
-function choose(value, alternatives) {
-    const terms = alternatives.map((formula, index) => op('multiply', equals(value, index), formula));
-
-    return op('sum', ...terms);
-}
 
 function addLevels(profile) {
     const section = SECTIONS.level;
@@ -564,28 +461,35 @@ function addSpellcasting(profile) {
 
 function addFeatureResources(profile) {
     const section = SECTIONS.features;
-    const bothRests = {short_rest: 'full', long_rest: 'full'};
-    const longRest = {long_rest: 'full'};
 
     resource(profile, 'inspiration', 'Вдохновение', section, 1, {}, 0, 'Выдаётся мастером; не является вдохновением барда.');
 
     const definitions = [
-        ['ki_points', 'Очки ци', bothRests],
-        ['sorcery_points', 'Очки чародейства', longRest],
-        ['lay_on_hands', 'Наложение рук', longRest],
-        ['rage_uses', 'Применения ярости с конечным пределом', longRest],
-        ['bardic_inspiration', 'Вдохновение барда', longRest],
-        ['channel_divinity', 'Божественный канал: выбранный пул', bothRests],
-        ['wild_shape', 'Дикий облик с конечным пределом', bothRests],
-        ['second_wind', 'Второе дыхание', bothRests],
-        ['action_surge', 'Всплеск действий', bothRests],
-        ['superiority_dice', 'Кости превосходства', bothRests],
-        ['luck_points', 'Очки удачи при наличии черты', longRest]
+        ['ki_points', 'Очки ци', 'both'],
+        ['sorcery_points', 'Очки чародейства', 'long'],
+        ['lay_on_hands', 'Наложение рук', 'long'],
+        ['rage_uses', 'Применения ярости с конечным пределом', 'long'],
+        ['bardic_inspiration', 'Вдохновение барда', 'long'],
+        ['channel_divinity', 'Божественный канал: выбранный пул', 'both'],
+        ['wild_shape', 'Дикий облик с конечным пределом', 'both'],
+        ['second_wind', 'Второе дыхание', 'both'],
+        ['action_surge', 'Всплеск действий', 'both'],
+        ['superiority_dice', 'Кости превосходства', 'both'],
+        ['luck_points', 'Очки удачи при наличии черты', 'long']
     ];
 
-    for (const [code, label, recovery] of definitions) {
+    for (const [code, label, rest] of definitions) {
         const maximumCode = `${code}_max`;
         const description = 'Предел задаётся по классу, уровню и особенностям; 0 означает, что ресурс не предоставлен.';
+
+        /*
+         * Объект восстановления создаётся отдельно для каждого ресурса.
+         * Ниже его дополняет Font of Inspiration; общий объект
+         * восстанавливал бы вместе с вдохновением чужие пулы.
+         */
+        const recovery = rest === 'both'
+            ? {short_rest: 'full', long_rest: 'full'}
+            : {long_rest: 'full'};
 
         number(profile, maximumCode, `${label}: максимум`, section, 0, 10000, 0, description);
         resource(profile, code, label, section, a(maximumCode), recovery);

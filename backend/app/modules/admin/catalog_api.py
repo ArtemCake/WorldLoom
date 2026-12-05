@@ -31,7 +31,8 @@ async def get_game_system(system_id: UUID, response: Response, session: SessionD
 	response.headers["Cache-Control"] = "no-store"
 
 	async with catalog_operation(session):
-		system = await service.get_game_system(session, system_id)
+		# Роутер защищён require_content_manager, поэтому скрытые карточки видны.
+		system = await service.get_game_system(session, system_id, can_manage=True)
 		return GameSystemAdminRead.model_validate(system)
 
 @router.post("", response_model=GameSystemAdminRead, status_code=201, operation_id="adminCreateGameSystem", dependencies=[Depends(enforce_csrf)])

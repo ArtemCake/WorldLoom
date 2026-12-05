@@ -91,14 +91,148 @@ test('изменение копии не меняет шаблон и другу
     }
 });
 
-test('Remaster не получает оценки характеристик и формулы D&D', () => {
+test('Remaster строится на рангах владения и не получает формулы D&D', () => {
     const profile = createEnginePreset('pf2e_remaster');
 
-    assert.equal(Object.keys(profile.calculations.attributes).length, 6);
-    assert.ok(
-        Object.values(profile.initial_attributes).every((value) => value === 0)
+    const attributes = profile.calculations.attributes;
+    const derived = profile.calculations.derived;
+
+    assert.equal(profile.schema_version, 4);
+    assert.ok(Object.hasOwn(profile, 'resources'));
+
+    // Характеристики Remaster — уже модификаторы, оценка D&D им не нужна.
+    for (const code of [
+        'strength',
+        'dexterity',
+        'constitution',
+        'intelligence',
+        'wisdom',
+        'charisma'
+    ]) {
+        assert.equal(profile.initial_attributes[code], 0);
+        assert.ok(!Object.hasOwn(derived, `${code}_modifier`));
+    }
+
+    // Владение задаётся рангом и значением сложности, а не признаком D&D.
+    assert.ok(Object.hasOwn(attributes, 'rank_perception'));
+    assert.ok(Object.hasOwn(attributes, 'rank_class_dc'));
+    assert.ok(Object.hasOwn(derived, 'class_dc'));
+    assert.ok(Object.hasOwn(derived, 'spell_dc'));
+    assert.ok(Object.hasOwn(derived, 'spell_attack_total'));
+
+    // Навык «Общество» появился в Remaster, спасбросков три.
+    assert.ok(Object.hasOwn(derived, 'skill_society'));
+    assert.ok(!Object.hasOwn(attributes, 'skill_animal_handling_rank'));
+
+    for (const code of ['fortitude', 'reflex', 'will']) {
+        assert.ok(Object.hasOwn(derived, `save_${code}`));
+    }
+
+    // Состояния дают штрафы к отдельным броскам, «умирает» считается отдельно.
+    assert.ok(Object.hasOwn(attributes, 'condition_enfeebled'));
+    assert.ok(Object.hasOwn(derived, 'penalty_strength_rolls'));
+    assert.ok(Object.hasOwn(derived, 'penalty_dexterity_rolls'));
+    assert.ok(Object.hasOwn(derived, 'dying_maximum'));
+    assert.ok(Object.hasOwn(derived, 'dying_after_wound'));
+
+    // Ресурсы восстанавливаются ежедневной подготовкой, а не отдыхом D&D.
+    assert.deepEqual(profile.resources.focus_points.recovery, {
+        daily_preparation: 'full'
+    });
+
+    for (const [code, resource] of Object.entries(profile.resources)) {
+        assert.deepEqual(
+            Object.keys(resource.recovery).filter(
+                (event) => event === 'short_rest' || event === 'long_rest'
+            ),
+            [],
+            `Ресурс ${code} не должен восстанавливаться отдыхом D&D`
+        );
+    }
+
+    // Книга правил заполнена полностью, сетевая глава недоступна.
+    assert.equal(Object.keys(profile.rulebook).length, 26);
+    assert.equal(profile.rulebook.networks.status, 'unused');
+    assert.notEqual(profile.rulebook.concept.fields.premise, undefined);
+
+    // Чужие ключи D&D в основе Remaster отсутствуют.
+    for (const code of [
+        'proficiency_bonus',
+        'passive_perception_base',
+        'save_strength_trained',
+        'skill_animal_handling_rank'
+    ]) {
+        assert.ok(!Object.hasOwn(attributes, code));
+        assert.ok(!Object.hasOwn(derived, code));
+    }
+});
+
+test('D&D 2024 отличается от 2014 истощением и классовыми ресурсами', () => {
+    const profile = createEnginePreset('dnd5e_2024');
+    const base = createEnginePreset('dnd5e_2014_srd51');
+
+    const attributes = profile.calculations.attributes;
+    const derived = profile.calculations.derived;
+
+    assert.equal(profile.schema_version, 4);
+    assert.ok(Object.hasOwn(profile, 'resources'));
+
+    // Лимиты счётчиков считаются формулой и не заполняются вручную.
+    for (const code of [
+        'rage_uses_max',
+        'bardic_inspiration_max',
+        'ki_points_max',
+        'action_surge_max',
+        'second_wind_max'
+    ]) {
+        assert.ok(Object.hasOwn(derived, code));
+        assert.ok(!Object.hasOwn(attributes, code));
+        assert.ok(Object.hasOwn(base.calculations.attributes, code));
+    }
+
+    // Степень истощения меняет броски d20 и скорость.
+    assert.ok(Object.hasOwn(attributes, 'exhaustion_level'));
+    assert.ok(Object.hasOwn(derived, 'exhaustion_d20_penalty'));
+    assert.ok(Object.hasOwn(derived, 'exhaustion_speed_change_ft'));
+
+    // Классовые счётчики редакции 2024 и события их восстановления.
+    for (const code of [
+        'rage_uses',
+        'bardic_inspiration',
+        'ki_points',
+        'action_surge',
+        'second_wind'
+    ]) {
+        assert.ok(Object.hasOwn(profile.resources, code));
+    }
+
+    assert.deepEqual(
+        [
+            ...new Set(
+                Object.values(profile.resources).flatMap(
+                    (resource) => Object.keys(resource.recovery)
+                )
+            )
+        ].sort(),
+        ['bard_font_of_inspiration', 'long_rest', 'short_rest']
     );
-    assert.deepEqual(profile.calculations.derived, {});
+
+    // Чужие ключи Remaster в основе D&D отсутствуют.
+    for (const code of [
+        'rank_class_dc',
+        'condition_flat_footed',
+        'skill_society_rank',
+        'penalty_all_rolls'
+    ]) {
+        assert.ok(!Object.hasOwn(attributes, code));
+        assert.ok(!Object.hasOwn(derived, code));
+    }
+
+    // Книга правил редакции 2024 переопределена относительно книги 2014.
+    assert.equal(Object.keys(profile.rulebook).length, 26);
+    assert.equal(profile.rulebook.networks.status, 'unused');
+    assert.notDeepEqual(profile.rulebook.rest, base.rulebook.rest);
+    assert.notDeepEqual(profile.rulebook.abilities, base.rulebook.abilities);
 });
 
 test('неизвестный шаблон отклоняется', () => {

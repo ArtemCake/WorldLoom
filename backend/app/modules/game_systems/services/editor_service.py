@@ -900,12 +900,18 @@ async def _check_card_unique(session: AsyncSession, data: GameSystemCreate, excl
 		raise GameSystemRulesConflict("Игровая система с таким названием или кодом уже существует")
 
 async def _create_editor_state(session: AsyncSession, data: GameSystemCreate, payload: Mapping[str, Any],
-	*, engine_version_id: Any = None, rules_overrides: Mapping[str, Any] | None = None) -> GameSystemEditorRead:
+	*, engine_version_id: Any = None, rules_overrides: Mapping[str, Any] | None = None,
+	owner_id: UUID | None = None) -> GameSystemEditorRead:
 	await _check_card_unique(session, data)
+	values = data.model_dump()
+
+	# Владелец разработки — тот, кто создал карточку; он управляет правами (§2).
+	if owner_id is not None:
+		values["owner_id"] = owner_id
 
 	result = await session.execute(
 		insert(_SYSTEMS)
-		.values(**data.model_dump())
+		.values(**values)
 		.returning(*_SYSTEMS.c)
 	)
 	system = result.mappings().one()
@@ -961,12 +967,12 @@ async def _save_editor_state(session: AsyncSession, system_id: UUID, data: GameS
 
 	return _editor_read(system, _draft_view(saved_mechanic, saved_text))
 
-async def create_system_with_draft(session: AsyncSession, data: GameSystemEditorCreate) -> GameSystemEditorRead:
+async def create_system_with_draft(session: AsyncSession, data: GameSystemEditorCreate, *, owner_id: UUID | None = None) -> GameSystemEditorRead:
 	"""Подготовить карточку и самостоятельный черновик в одной транзакции."""
 	_require_clean_session(session)
 	data = GameSystemEditorCreate.model_validate(data.model_dump(mode="python"))
 
-	return await _create_editor_state(session, data.system, _incoming_payload(data.rules))
+	return await _create_editor_state(session, data.system, _incoming_payload(data.rules), owner_id=owner_id)
 
 async def update_system_with_draft(session: AsyncSession, system_id: UUID, data: GameSystemEditorUpdate) -> GameSystemEditorRead:
 	"""Обновить карточку и самостоятельный черновик с проверкой ревизии."""
@@ -995,6 +1001,7 @@ async def create_system_from_engine(session: AsyncSession, actor_id: UUID, data:
 		assembled["rules_json"],
 		engine_version_id=assembled["engine_version_id"],
 		rules_overrides=assembled["rules_overrides_json"],
+		owner_id=actor_id,
 	)
 
 async def update_system_from_engine(session: AsyncSession, system_id: UUID, actor_id: UUID, data: GameSystemEngineEditorUpdate) -> GameSystemEditorRead:

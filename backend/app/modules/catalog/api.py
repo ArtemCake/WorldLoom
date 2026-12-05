@@ -22,11 +22,12 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 router = APIRouter(prefix="/game-systems", tags=["content"], dependencies=[Depends(get_current_user)])
 
 @router.get("", response_model=list[GameSystemRead], operation_id="listGameSystems")
-async def list_game_systems(response: Response, session: SessionDependency) -> list[GameSystemRead]:
+async def list_game_systems(response: Response, session: SessionDependency, current_user: CurrentUser) -> list[GameSystemRead]:
 	response.headers["Cache-Control"] = "no-store"
+	can_manage = has_admin_permission(current_user.roles, current_user.admin_permissions, AdminPermission.CONTENT)
 
 	async with catalog_operation(session):
-		systems = await service.list_active_systems(session)
+		systems = await service.list_active_systems(session, viewer_id=current_user.id, can_manage=can_manage)
 		return [GameSystemRead.model_validate(system) for system in systems]
 
 @router.get("/access", response_model=GameSystemsCatalogAccess, operation_id="getGameSystemsCatalogAccess")
@@ -43,9 +44,10 @@ async def game_systems_catalog_access(response: Response, current_user: CurrentU
 	)
 
 @router.get("/items/{system_id}", response_model=GameSystemRead, operation_id="getActiveGameSystem")
-async def get_active_game_system(system_id: UUID, response: Response, session: SessionDependency) -> GameSystemRead:
+async def get_active_game_system(system_id: UUID, response: Response, session: SessionDependency, current_user: CurrentUser) -> GameSystemRead:
 	response.headers["Cache-Control"] = "no-store"
+	can_manage = has_admin_permission(current_user.roles, current_user.admin_permissions, AdminPermission.CONTENT)
 
 	async with catalog_operation(session):
-		system = await service.get_game_system(session, system_id, active_only=True)
+		system = await service.get_game_system(session, system_id, active_only=True, viewer_id=current_user.id, can_manage=can_manage)
 		return GameSystemRead.model_validate(system)

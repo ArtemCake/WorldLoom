@@ -65,6 +65,12 @@ _MODEL_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 			),
 		),
 	(
+		"backend.app.modules.game_systems.models.access",
+		(
+			"GameSystemAccessGrant",
+		),
+	),
+	(
 		"backend.app.modules.game_systems.models.system_versions",
 		(
 			"GameSystemTextDraft",

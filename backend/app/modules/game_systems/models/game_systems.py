@@ -50,6 +50,17 @@ class GameSystem(Base):
 		Text,
 		nullable=True,
 	)
+	owner_id: Mapped[UUID | None] = mapped_column(
+		PG_UUID(as_uuid=True),
+		ForeignKey("users.id", ondelete="SET NULL"),
+		nullable=True,
+		index=True,
+	)
+	visibility_scope: Mapped[str] = mapped_column(
+		String(50),
+		nullable=False,
+		server_default="public",
+	)
 	is_active: Mapped[bool] = mapped_column(
 		Boolean,
 		default=True,
@@ -79,6 +90,11 @@ class GameSystem(Base):
 		"GameSystemVersion",
 		foreign_keys="GameSystem.current_version_id",
 		viewonly=True,
+	)
+	access_grants: Mapped[list["GameSystemAccessGrant"]] = relationship(
+		"GameSystemAccessGrant",
+		cascade="all, delete-orphan",
+		lazy="select",
 	)
 	races: Mapped[list["Race"]] = relationship(
 		"Race", back_populates="system", cascade="all, delete-orphan",

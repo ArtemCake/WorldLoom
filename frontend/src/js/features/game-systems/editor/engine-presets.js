@@ -1,16 +1,8 @@
 // frontend/src/js/features/game-systems/editor/engine-presets.js
 
-import {FORMULA_VALUE_LIMIT} from './shared/formula-contract.js';
 import {createDnd5e2014NumericProfile} from './presets/dnd5e-2014.js';
-
-const ABILITIES = [
-	['strength', 'Сила'],
-	['dexterity', 'Ловкость'],
-	['constitution', 'Телосложение'],
-	['intelligence', 'Интеллект'],
-	['wisdom', 'Мудрость'],
-	['charisma', 'Харизма']
-];
+import {createDnd5e2024NumericProfile} from './presets/dnd5e-2024.js';
+import {createPathfinder2eRemasterNumericProfile} from './presets/pf2e-remaster.js';
 
 function emptyProfile() {
 	return {
@@ -21,55 +13,6 @@ function emptyProfile() {
 		},
 		initial_attributes: {}
 	};
-}
-
-function attribute(label) {
-	return {
-		label,
-		min_value: -FORMULA_VALUE_LIMIT,
-		max_value: FORMULA_VALUE_LIMIT
-	};
-}
-
-function dndNumericProfile() {
-	const profile = emptyProfile();
-
-	for (const [code, label] of ABILITIES) {
-		profile.calculations.attributes[code] = attribute(label);
-
-		// Начальное заполнение, а не процедура создания персонажа.
-		profile.initial_attributes[code] = 10;
-
-		profile.calculations.derived[`${code}_modifier`] = {
-			label: `Модификатор: ${label}`,
-			formula: {
-				operation: 'floor_div',
-				arguments: [
-					{
-						operation: 'subtract',
-						arguments: [`attribute.${code}`, 10]
-					},
-					2
-				]
-			}
-		};
-	}
-
-	return profile;
-}
-
-function pathfinderRemasterNumericProfile() {
-	const profile = emptyProfile();
-
-	for (const [code, label] of ABILITIES) {
-		profile.calculations.attributes[code] = attribute(
-			`${label}: модификатор`
-		);
-
-		profile.initial_attributes[code] = 0;
-	}
-
-	return profile;
 }
 
 const PRESETS = [
@@ -96,20 +39,25 @@ const PRESETS = [
 		code: 'dnd5e_2024',
 		name: 'D&D 5e 2024 — числовая основа',
 		description:
-		'Отдельный шаблон редакции 2024. Сейчас содержит ' +
-		'только шесть характеристик и формулы модификаторов. ' +
-		'Отличающиеся механики редакции ещё не добавлены.',
-		create: dndNumericProfile
+		'Редакция 2024 отдельным шаблоном: характеристики и модификаторы, ' +
+		'уровень, бонус мастерства, спасброски, 18 навыков, КД, инициатива, ' +
+		'атаки и урон. Добавлены степень истощения, классовые ресурсы ' +
+		'(ярость, вдохновение барда, ци, волна действий, второй ветер) ' +
+		'с восстановлением от короткого и продолжительного отдыха ' +
+		'и книга правил редакции 2024.',
+		create: createDnd5e2024NumericProfile
 	},
 	{
 		code: 'pf2e_remaster',
 		name: 'Pathfinder 2e Remaster — числовая основа',
 		description:
-		'Шесть модификаторов характеристик с начальными ' +
-		'значениями 0. Оценки характеристик D&D и их ' +
-		'формулы сюда не переносятся. Остальные механики ' +
-		'Remaster ещё не добавлены.',
-		create: pathfinderRemasterNumericProfile
+		'Своя основа на рангах владения: шесть характеристик, уровень, ' +
+		'ранги навыков, спасбросков, защиты и класса сложности, ' +
+		'КД по типу доспеха, инициатива через Восприятие, бросок атаки ' +
+		'и урона с критическими костями. Учтены состояния со штрафами, ' +
+		'«умирает» и «ранен», Очки Фокуса и ежедневные использования. ' +
+		'Формулы и оценки D&D сюда не переносятся.',
+		create: createPathfinder2eRemasterNumericProfile
 	}
 ];
 

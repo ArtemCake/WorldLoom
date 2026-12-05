@@ -20,6 +20,9 @@ class GameSystemAdminRead(GameSystemRead):
 	is_active: bool
 	created_at: datetime
 	updated_at: datetime
+	# Владелец разработки и область видимости карточки (ТЗ §2).
+	owner_id: UUID | None = None
+	visibility_scope: str = "public"
 	# Идентификатор текущего комплекта системы (game_system_versions.id),
 	# а не отдельной версии правил: комплект связывает механику и текст.
 	current_version_id: UUID | None = None

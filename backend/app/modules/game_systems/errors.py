@@ -8,6 +8,12 @@ class GameSystemError(Exception):
 class GameSystemNotFound(GameSystemError):
 	"""Система или запрошенная публикация недоступна."""
 
+class GameSystemAccessDenied(GameSystemError):
+	"""Система видима актору, но запрошенная операция ей не разрешена."""
+
+class GameSystemAccessGrantError(GameSystemError):
+	"""Нельзя выдать или снять делегированную роль."""
+
 class GameSystemRulesConflict(GameSystemError):
 	"""Состояние системы не соответствует ожидаемому."""
 

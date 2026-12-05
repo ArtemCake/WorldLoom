@@ -9,10 +9,19 @@ from sqlalchemy.orm import lazyload
 from backend.app.modules.catalog.errors import CatalogConflict, CatalogNotFound
 from backend.app.modules.catalog.schemas import GameSystemCreate, GameSystemUpdate
 from backend.app.modules.game_systems.models.game_systems import GameSystem
+from backend.app.modules.game_systems.services import access_service
 
 
-async def list_active_systems(session: AsyncSession) -> list[GameSystem]:
-	query = select(GameSystem).options(lazyload("*")).where(GameSystem.is_active.is_(True)).order_by(GameSystem.name)
+async def list_active_systems(session: AsyncSession, *, viewer_id: UUID | None = None, can_manage: bool = False) -> list[GameSystem]:
+	query = (
+		select(GameSystem)
+		.options(lazyload("*"))
+		.where(
+			GameSystem.is_active.is_(True),
+			access_service.visible_condition(viewer_id, manages_content=can_manage),
+		)
+		.order_by(GameSystem.name)
+	)
 	result = await session.execute(query)
 	return list(result.scalars().all())
 
@@ -21,8 +30,16 @@ async def list_all_systems(session: AsyncSession) -> list[GameSystem]:
 	result = await session.execute(query)
 	return list(result.scalars().all())
 
-async def get_game_system(session: AsyncSession, system_id: UUID, *, active_only: bool = False, for_update: bool = False) -> GameSystem:
-	query = select(GameSystem).options(lazyload("*")).where(GameSystem.id == system_id)
+async def get_game_system(session: AsyncSession, system_id: UUID, *, active_only: bool = False, for_update: bool = False, viewer_id: UUID | None = None,
+        can_manage: bool = False) -> GameSystem:
+	query = (
+		select(GameSystem)
+		.options(lazyload("*"))
+		.where(
+			GameSystem.id == system_id,
+			access_service.visible_condition(viewer_id, manages_content=can_manage),
+		)
+	)
 
 	if active_only:
 		query = query.where(GameSystem.is_active.is_(True))
@@ -58,7 +75,8 @@ async def create_game_system(session: AsyncSession, data: GameSystemCreate) -> G
 	return system
 
 async def update_game_system(session: AsyncSession, system_id: UUID, data: GameSystemUpdate) -> GameSystem:
-	system = await get_game_system(session, system_id, for_update=True)
+	# Путь доступен только администратору раздела «контент»: видимость не ограничивает.
+	system = await get_game_system(session, system_id, for_update=True, can_manage=True)
 	changes = data.model_dump(exclude_unset=True)
 
 	if not changes:

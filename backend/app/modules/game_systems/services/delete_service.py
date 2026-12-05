@@ -43,6 +43,17 @@ _TEXT_VERSIONS = GameSystemTextVersion.__table__
 _BUNDLES = GameSystemVersion.__table__
 _GAMES = Game.__table__
 
+# Таблицы самой системы: операция удаляет их сама в порядке внешними ключами,
+# поэтому их ссылки на версии правил не считаются чужими закреплениями.
+_OWNED_TABLES = (
+	_SYSTEMS,
+	_DRAFTS,
+	_TEXT_DRAFTS,
+	_VERSIONS,
+	_TEXT_VERSIONS,
+	_BUNDLES,
+)
+
 _INCOMING_KEYS = text("""
     SELECT
         source_ns.nspname AS source_schema,
@@ -104,7 +115,7 @@ def _postgresql_bind(session: AsyncSession):
 
 	return bind
 
-def _reference_parts(reference: Mapping[str, Any]):
+def _reference_parts(reference: Mapping[str, Any], target_table=_SYSTEMS):
 	"""Проверить описание ключа до построения динамического SELECT."""
 	try:
 		names = ("source_schema", "source_table", "target_schema")
@@ -127,7 +138,7 @@ def _reference_parts(reference: Mapping[str, Any]):
 		if len(set(source_columns)) != len(source_columns) or len(set(target_columns)) != len(target_columns):
 			raise ValueError("Repeated foreign key column")
 
-		if any(name not in _SYSTEMS.c for name in target_columns):
+		if any(name not in target_table.c for name in target_columns):
 			raise ValueError("Unknown target column")
 
 		return list(source_columns), list(target_columns)
@@ -184,6 +195,77 @@ def _reference_statement(reference: Mapping[str, Any], source_columns: list[str]
 		.limit(1)
 	)
 
+def _version_reference_statement(reference, source_columns, target_columns, system_ids, target_table):
+	"""Строки потребителей, ссылающиеся на версии правил этой системы.
+
+	Закрепление указывает на таблицу версий, поэтому принадлежность системе
+	устанавливается через system_id самой версии, а не через целевую колонку.
+	"""
+	source = table(
+		reference["source_table"],
+		*[
+			column(local_name, target_table.c[target_name].type)
+			for local_name, target_name in zip(source_columns, target_columns)
+		],
+		schema=reference["source_schema"],
+	)
+	conditions = [
+		source.c[local_name] == target_table.c[target_name]
+		for local_name, target_name in zip(source_columns, target_columns)
+	]
+
+	return (
+		select(1)
+		.select_from(source.join(target_table, and_(*conditions)))
+		.where(target_table.c.system_id.in_(system_ids))
+		.limit(1)
+	)
+
+
+async def _reject_version_references(session: AsyncSession, system_ids: list[UUID]) -> None:
+	"""Отклонить удаление, если правила системы закреплены за состоянием игры.
+
+	Лист персонажа и игра ссылаются на публикацию механики, а не на таблицу
+	игровых систем, поэтому обзор входящих ключей game_systems их не видит.
+	Без этой проверки удаление доходит до DELETE по таблице версий и
+	превращается в сырую RestrictViolation вместо разборчивого отказа.
+
+	Ссылки комплекта и черновиков не блокируют: их операция снимает сама в
+	порядке, заданном внешними ключами.
+	"""
+	bind = _postgresql_bind(session)
+	owned = {item.name for item in _OWNED_TABLES}
+	blockers: list[str] = []
+
+	for target in (_VERSIONS, _TEXT_VERSIONS):
+		result = await session.execute(
+			_INCOMING_KEYS,
+			{"target": bind.dialect.identifier_preparer.format_table(target)},
+		)
+
+		for reference in result.mappings().all():
+			source_table = reference["source_table"]
+
+			if not isinstance(source_table, str) or source_table in owned:
+				continue
+
+			source_columns, target_columns = _reference_parts(reference, target)
+			statement = _version_reference_statement(
+				reference, source_columns, target_columns, system_ids, target
+			)
+			used = await session.execute(statement)
+
+			if used.first() is not None:
+				blockers.append(f'{reference["source_schema"]}.{source_table}')
+
+	if blockers:
+		raise GameSystemDeletionBlocked(
+			"Правила игровой системы закреплены за персонажами или играми. "
+			"Снимите закрепление или используйте деактивацию",
+			blockers=tuple(dict.fromkeys(blockers)),
+		)
+
+
 async def _reject_references(session: AsyncSession, system_ids: list[UUID], *, removal_chain: bool) -> None:
 	bind = _postgresql_bind(session)
 	target = bind.dialect.identifier_preparer.format_table(_SYSTEMS)
@@ -229,6 +311,7 @@ async def delete_game_system(session: AsyncSession, system_id: UUID) -> dict[str
 	if system is None:
 		raise GameSystemNotFound("Игровая система не найдена")
 
+	await _reject_version_references(session, [system_id])
 	await _reject_references(session, [system_id], removal_chain=False)
 
 	# Опубликованные снимки защищены триггером неизменяемости (§27-G).

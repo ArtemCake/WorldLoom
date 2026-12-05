@@ -1,6 +1,6 @@
 # backend/app/modules/game_systems/routers/systems.py
 
-"""Чтение опубликованных правил активных игровых систем."""
+"""Чтение опубликованных правил игровых систем и управление их правами."""
 
 from __future__ import annotations
 import logging
@@ -9,12 +9,15 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 from fastapi import (APIRouter, Depends, HTTPException, Response)
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.infrastructure.database.session import (get_async_session)
 from backend.app.modules.auth.dependencies import (get_current_user)
-from backend.app.modules.game_systems.errors import (GameSystemError, GameSystemNotFound, GameSystemRulesStorageError)
+from backend.app.modules.game_systems.errors import (GameSystemError, GameSystemAccessDenied, GameSystemAccessGrantError, GameSystemNotFound, GameSystemRulesStorageError)
 from backend.app.modules.game_systems.schemas.game_rules import (GameSystemRulesPublishedState, GameSystemRulesVersionRead)
-from backend.app.modules.game_systems.services import (editor_service)
+from backend.app.modules.game_systems.schemas.game_system_access import (GameSystemAccessGrantRead, GameSystemAccessGrantWrite, GameSystemAccessRead, GameSystemVisibilityWrite)
+from backend.app.modules.game_systems.services import (access_service, editor_service, grant_service)
+from backend.app.modules.users.models.user import User
 from backend.app.modules.game_systems.schemas.game_rules import GameSystemRulesVersionPage
 from backend.app.modules.game_systems.schemas.game_system_versions import (
 	GameSystemTextPublishedState, GameSystemTextVersionPage, GameSystemTextVersionRead,
@@ -23,6 +26,7 @@ from backend.app.modules.game_systems.schemas.game_system_versions import (
 	GameSystemPublishedDocumentState,
 )
 from backend.app.modules.game_systems.services import text_service, mechanic_service, version_service
+from backend.app.web.csrf import enforce_csrf
 
 
 logger = logging.getLogger(__name__)
@@ -32,10 +36,41 @@ SessionDependency = Annotated[
 	Depends(get_async_session),
 ]
 
+CurrentUser = Annotated[
+	User,
+	Depends(get_current_user),
+]
+
+async def require_system_view_access(system_id: UUID, session: SessionDependency, current_user: CurrentUser) -> None:
+	"""Проверить видимость системы и право на её чтение.
+
+	Закрытая для актора система отвечает 404, чтобы отказ не раскрывал её
+	существование; запрет явной операции отвечает 403.
+	"""
+	try:
+		await access_service.require_system_access(
+			session,
+			system_id,
+			current_user,
+			access_service.SystemPermission.VIEW,
+		)
+
+	except GameSystemAccessDenied as exc:
+		raise HTTPException(
+			status_code=403,
+			detail="Недостаточно прав для операции с игровой системой",
+		) from exc
+
+	except GameSystemNotFound as exc:
+		raise HTTPException(
+			status_code=404,
+			detail="Система или публикация не найдена",
+		) from exc
+
 router = APIRouter(
 	prefix="/game-systems",
 	tags=["game-systems"],
-	dependencies=[Depends(get_current_user)],
+	dependencies=[Depends(get_current_user), Depends(require_system_view_access)],
 )
 
 @asynccontextmanager
@@ -48,6 +83,12 @@ async def _read_operation(session: AsyncSession) -> AsyncIterator[None]:
 		raise HTTPException(
 			status_code=404,
 			detail="Система или публикация не найдена",
+		) from exc
+
+	except GameSystemAccessDenied as exc:
+		raise HTTPException(
+			status_code=403,
+			detail="Недостаточно прав для операции с игровой системой",
 		) from exc
 
 	except GameSystemRulesStorageError as exc:
@@ -191,3 +232,98 @@ async def get_published_version_document(system_id: UUID, version_id: UUID, resp
 
 	async with _read_operation(session):
 		return await version_service.get_published_document(session, system_id, version_id)
+
+
+# ── Права на систему: владелец разработки и делегированные роли ───────────────
+
+@asynccontextmanager
+async def _access_operation(session: AsyncSession) -> AsyncIterator[None]:
+	"""Закрыть транзакцию изменения прав одним порядком.
+
+	Откат обязателен на любой ошибке: иначе частичная выдача роли остаётся
+	в сессии и может быть записана следующим запросом.
+	"""
+	try:
+		yield
+
+	except GameSystemAccessDenied as exc:
+		await session.rollback()
+		raise HTTPException(
+			status_code=403,
+			detail="Недостаточно прав для операции с игровой системой",
+		) from exc
+
+	except GameSystemNotFound as exc:
+		await session.rollback()
+		raise HTTPException(
+			status_code=404,
+			detail="Система или публикация не найдена",
+		) from exc
+
+	except GameSystemAccessGrantError as exc:
+		await session.rollback()
+		raise HTTPException(
+			status_code=422,
+			detail=str(exc),
+		) from exc
+
+	except IntegrityError as exc:
+		await session.rollback()
+		raise HTTPException(
+			status_code=409,
+			detail="Роль уже выдана или состояние системы изменилось",
+		) from exc
+
+	except GameSystemError as exc:
+		logger.exception("Ошибка управления правами игровой системы")
+		await session.rollback()
+		raise HTTPException(
+			status_code=500,
+			detail="Не удалось изменить права",
+		) from exc
+
+	else:
+		await session.commit()
+
+
+@router.get("/items/{system_id}/access", response_model=GameSystemAccessRead, operation_id="getGameSystemAccess")
+async def get_system_access(system_id: UUID, response: Response, session: SessionDependency, current_user: CurrentUser) -> GameSystemAccessRead:
+	"""Показать владельца, область видимости и делегированные роли."""
+	response.headers["Cache-Control"] = "no-store"
+
+	async with _read_operation(session):
+		return await grant_service.list_access(session, system_id, current_user)
+
+
+@router.put("/items/{system_id}/access/users/{user_id}", response_model=GameSystemAccessGrantRead, operation_id="setGameSystemAccessRole",
+            dependencies=[Depends(enforce_csrf)])
+async def set_system_access_role(system_id: UUID, user_id: UUID, data: GameSystemAccessGrantWrite, response: Response, session: SessionDependency,
+        current_user: CurrentUser) -> GameSystemAccessGrantRead:
+	"""Выдать или заменить делегированную роль пользователя."""
+	response.headers["Cache-Control"] = "no-store"
+
+	async with _access_operation(session):
+		return await grant_service.set_role(session, system_id, user_id, data.role, current_user)
+
+
+@router.delete("/items/{system_id}/access/users/{user_id}", status_code=204, operation_id="revokeGameSystemAccessRole",
+               dependencies=[Depends(enforce_csrf)])
+async def revoke_system_access_role(system_id: UUID, user_id: UUID, response: Response, session: SessionDependency, current_user: CurrentUser) -> Response:
+	"""Снять делегированную роль пользователя."""
+	response.headers["Cache-Control"] = "no-store"
+
+	async with _access_operation(session):
+		await grant_service.revoke_role(session, system_id, user_id, current_user)
+
+	return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+@router.put("/items/{system_id}/access/visibility", response_model=GameSystemAccessRead, operation_id="setGameSystemVisibility",
+            dependencies=[Depends(enforce_csrf)])
+async def set_system_visibility(system_id: UUID, data: GameSystemVisibilityWrite, response: Response, session: SessionDependency,
+        current_user: CurrentUser) -> GameSystemAccessRead:
+	"""Изменить область видимости карточки системы."""
+	response.headers["Cache-Control"] = "no-store"
+
+	async with _access_operation(session):
+		return await grant_service.set_visibility(session, system_id, data.visibility_scope, current_user)

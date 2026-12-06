@@ -67,6 +67,13 @@ class Game(Base):
 		nullable=True,
 		index=True,
 	)
+	# Мир игры: необязателен (ваншот может не иметь мира) и независим от формата.
+	world_id: Mapped[UUID | None] = mapped_column(
+		PG_UUID(as_uuid=True),
+		ForeignKey("worlds.id", ondelete="RESTRICT"),
+		nullable=True,
+		index=True,
+	)
 	title: Mapped[str] = mapped_column(
 		String(255),
 		nullable=False,
@@ -79,6 +86,12 @@ class Game(Base):
 		String(20),
 		nullable=False,
 		server_default="draft",
+	)
+	#: Формат игры независим от наличия мира (ТЗ §5): ваншот может не иметь мира.
+	campaign_format: Mapped[str] = mapped_column(
+		String(20),
+		nullable=False,
+		server_default="campaign",
 	)
 	privacy_level: Mapped[str] = mapped_column(
 		String(20),

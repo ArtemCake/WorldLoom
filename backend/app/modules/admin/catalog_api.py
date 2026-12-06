@@ -8,13 +8,16 @@ from fastapi import APIRouter, Depends, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.infrastructure.database.session import get_async_session
 from backend.app.modules.admin.dependencies import require_content_manager
+from backend.app.modules.admin.service import record_admin_access
 from backend.app.modules.catalog import service
 from backend.app.modules.catalog.http import catalog_operation
 from backend.app.modules.catalog.schemas import GameSystemAdminRead, GameSystemCreate, GameSystemUpdate
+from backend.app.modules.users.models.user import User
 from backend.app.web.csrf import enforce_csrf
 
 
 SessionDependency = Annotated[AsyncSession, Depends(get_async_session)]
+ContentManagerDependency = Annotated[User, Depends(require_content_manager)]
 
 router = APIRouter(prefix="/admin/game-systems", tags=["admin"], dependencies=[Depends(require_content_manager)])
 
@@ -27,12 +30,20 @@ async def list_game_systems(response: Response, session: SessionDependency) -> l
 		return [GameSystemAdminRead.model_validate(system) for system in systems]
 
 @router.get("/{system_id}", response_model=GameSystemAdminRead, operation_id="adminGetGameSystem")
-async def get_game_system(system_id: UUID, response: Response, session: SessionDependency) -> GameSystemAdminRead:
+async def get_game_system(system_id: UUID, response: Response, session: SessionDependency, actor: ContentManagerDependency) -> GameSystemAdminRead:
 	response.headers["Cache-Control"] = "no-store"
 
-	async with catalog_operation(session):
+	# Просмотр закрытой карточки администратором фиксируется в аудите,
+	# поэтому транзакция завершается коммитом, а не откатом.
+	async with catalog_operation(session, write=True):
 		# Роутер защищён require_content_manager, поэтому скрытые карточки видны.
 		system = await service.get_game_system(session, system_id, can_manage=True)
+		await record_admin_access(
+			session,
+			actor_id=actor.id,
+			target_table="game_systems",
+			target_id=system_id,
+		)
 		return GameSystemAdminRead.model_validate(system)
 
 @router.post("", response_model=GameSystemAdminRead, status_code=201, operation_id="adminCreateGameSystem", dependencies=[Depends(enforce_csrf)])

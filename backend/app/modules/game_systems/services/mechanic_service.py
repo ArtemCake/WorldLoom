@@ -20,6 +20,7 @@ from backend.app.modules.game_systems.errors import (
     GameSystemRulesConflict,
     GameSystemRulesStorageError,
     InvalidGameSystemRules,
+    validation_reason,
 )
 from backend.app.modules.game_systems.models.game_systems import GameSystem
 from backend.app.modules.game_systems.models.system_versions import (
@@ -69,7 +70,8 @@ def _mechanic_payload(value: dict[str, Any]) -> dict[str, Any]:
         mechanic = SystemMechanicContent.model_validate(value)
     except (ValueError, TypeError, KeyError) as exc:
         raise InvalidGameSystemRules(
-            "Структура механики или её начальные значения недопустимы"
+            "Структура механики или её начальные значения недопустимы: "
+            f"{validation_reason(exc)}"
         ) from exc
 
     # Проверка вычислимости через серверный исполнитель формул.
@@ -80,7 +82,8 @@ def _mechanic_payload(value: dict[str, Any]) -> dict[str, Any]:
         validate_rules_profile(RulesProfile.model_validate(profile_dict))
     except ValueError as exc:
         raise InvalidGameSystemRules(
-            "Механика не проходит проверку вычислимости"
+            "Механика не проходит проверку вычислимости: "
+            f"{validation_reason(exc)}"
         ) from exc
 
     # Возвращаем снимок в формате механики (schema_version=1).

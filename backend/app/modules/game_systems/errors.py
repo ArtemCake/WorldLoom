@@ -2,6 +2,25 @@
 
 """Предметные ошибки игровых систем без зависимости от HTTP."""
 
+MAX_VALIDATION_REASON_LENGTH = 300
+
+
+def validation_reason(error: Exception) -> str:
+	"""Свернуть причину проверки правил в одну строку для ответа автору.
+
+	Движок правил перечисляет спорные коды прямо в тексте ValueError
+	(цикл зависимостей, неизвестный ресурс, недопустимый макcимум), и эти
+	коды принадлежат самому автору, поэтому причина безопасна для показа
+	и без неё отказ публикации неразбираем.
+	"""
+	lines = [line.strip() for line in str(error).splitlines() if line.strip()]
+	reason = "; ".join(lines) if lines else "причина не указана"
+
+	if len(reason) > MAX_VALIDATION_REASON_LENGTH:
+		reason = reason[:MAX_VALIDATION_REASON_LENGTH - 1].rstrip() + "…"
+
+	return reason
+
 class GameSystemError(Exception):
 	"""Базовая ошибка операций с игровой системой."""
 

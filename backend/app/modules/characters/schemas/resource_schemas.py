@@ -48,7 +48,11 @@ class ResourceValuesRead(ResourceModel):
 
 
 class ResourceChangeRead(ResourceModel):
-    """Одна запись журнала причин (append-only)."""
+    """Одна запись журнала причин (append-only).
+
+    request_id — ключ идемпотентности команды (§15.2): записи с ним
+    позволяют клиенту выяснить исход операции, ответ на которую потерян.
+    """
 
     id: UUID
     code: str
@@ -60,6 +64,7 @@ class ResourceChangeRead(ResourceModel):
     event_code: str | None = None
     source_type: str | None = None
     source_id: UUID | None = None
+    request_id: UUID | None = None
     comment: str | None = None
     created_at: datetime
 

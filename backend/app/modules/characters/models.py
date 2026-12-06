@@ -5,7 +5,7 @@
 from __future__ import annotations
 from datetime import datetime
 from uuid import UUID, uuid4
-from sqlalchemy import (CheckConstraint, Boolean, Computed, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, inspect, text)
+from sqlalchemy import (CheckConstraint, Boolean, Computed, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, inspect, text)
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.infrastructure.database.base import Base
@@ -822,6 +822,11 @@ class SheetResourceChange(Base):
 
 	source_type/source_id связывают изменение с источником (например,
 	предметом или эффектом), событие восстановления — с кодом события.
+
+	request_id — ключ идемпотентности команды (§15.2). Команда, у которой
+	потерялся ответ, повторяется с тем же ключом и не создаёт второго
+	списания: уникальность пары (владелец, ключ, показатель) держит это
+	на уровне БД. Намеренный новый бросок — другой ключ.
 	"""
 
 	__tablename__ = "sheet_resource_changes"
@@ -851,6 +856,14 @@ class SheetResourceChange(Base):
 		CheckConstraint(
 			"code <> ''",
 			name="ck_sheet_resource_changes_code",
+		),
+		Index(
+			"uq_sheet_resource_changes_request",
+			"owner_key",
+			"request_id",
+			"code",
+			unique=True,
+			postgresql_where=text("request_id IS NOT NULL"),
 		),
 	)
 
@@ -883,6 +896,9 @@ class SheetResourceChange(Base):
 	event_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
 	source_type: Mapped[str | None] = mapped_column(String(30), nullable=True)
 	source_id: Mapped[UUID | None] = mapped_column(
+		PG_UUID(as_uuid=True), nullable=True,
+	)
+	request_id: Mapped[UUID | None] = mapped_column(
 		PG_UUID(as_uuid=True), nullable=True,
 	)
 	comment: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -2,7 +2,8 @@
 
 """Административные операции без HTTP и самостоятельной фиксации транзакций."""
 
-from uuid import UUID
+from datetime import datetime, timezone
+from uuid import UUID, uuid4
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload
@@ -119,3 +120,32 @@ async def list_audit_logs(session: AsyncSession, page: int = 1) -> tuple[list[Au
 	logs = (await session.execute(query)).scalars().all()
 
 	return list(logs), total
+
+
+async def record_admin_access(
+	session: AsyncSession,
+	admin_id: UUID,
+	target_table: str,
+	target_id: UUID,
+	ip_address: str | None = None,
+	user_agent: str | None = None,
+) -> None:
+	"""Зафиксировать просмотр закрытых данных администратором.
+
+	Вызывается каждый раз, когда администратор открывает карточку
+	пользователя, системы или черновика — это создаёт проверяемую
+	запись в журнале аудита.
+	"""
+	log = AuditLog(
+		id=uuid4(),
+		user_id=admin_id,
+		action_type="view",
+		table_name=target_table,
+		record_id=target_id,
+		ip_address=ip_address,
+		user_agent=user_agent,
+		severity_level=2,
+		is_read_by_admin=False,
+		created_at=datetime.now(timezone.utc),
+	)
+	session.add(log)

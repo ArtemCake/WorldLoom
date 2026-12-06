@@ -22,7 +22,7 @@ from uuid import UUID
 from sqlalchemy import delete, func, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from backend.app.modules.game_systems.errors import (GameSystemNotFound, GameSystemRulesConflict, GameSystemRulesStorageError, InvalidGameSystemRules)
+from backend.app.modules.game_systems.errors import (GameSystemNotFound, GameSystemRulesConflict, GameSystemRulesStorageError, InvalidGameSystemRules, validation_reason)
 from backend.app.modules.game_systems.models.rule_engines import RuleEngine, RuleEngineDraft, RuleEngineVersion
 from backend.app.modules.game_systems.rules.rules_engine import validate_rules_profile
 from backend.app.modules.game_systems.schemas.game_rules import RulesModel, RulesProfile
@@ -62,7 +62,10 @@ def _incoming_payload(profile: RulesProfile) -> dict[str, Any]:
 	try:
 		return _payload(profile)
 	except ValueError as exc:
-		raise InvalidGameSystemRules("Профиль основы или его начальное состояние недопустимы") from exc
+		raise InvalidGameSystemRules(
+			"Профиль основы или его начальное состояние недопустимы: "
+			f"{validation_reason(exc)}"
+		) from exc
 
 def _read(model: type[ReadModel], row: Mapping[str, Any]) -> ReadModel:
 	"""Не выдавать ошибку сохранённых данных за ошибку запроса."""
@@ -219,7 +222,10 @@ async def publish_engine_version(session: AsyncSession, engine_id: UUID, actor_i
 	try:
 		payload = _payload(draft["rules_json"])
 	except ValueError as exc:
-		raise GameSystemRulesConflict("Сохранённый черновик основы не проходит проверку правил") from exc
+		raise GameSystemRulesConflict(
+			"Сохранённый черновик основы не проходит проверку правил: "
+			f"{validation_reason(exc)}"
+		) from exc
 
 	number_result = await session.execute(
 		select(func.coalesce(func.max(_VERSIONS.c.version_number), 0) + 1)

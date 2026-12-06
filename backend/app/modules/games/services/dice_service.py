@@ -1,9 +1,11 @@
 # backend/app/modules/games/services/dice_service.py
 
-"""Сохранение и чтение бросков с проверкой доступа к игровой встрече.
+"""Свободный бросок выражения и чтение истории с проверкой доступа.
 
 Выполняет flush, но не commit и не rollback.
-Контекст броска является метаданными, а не командой исполнения правил.
+Контекст броска является метаданными, а не командой исполнения правил:
+модификатор из профиля здесь не участвует. Проверку с модификатором из
+показателей считает ``check_service`` через то же вычислительное ядро.
 """
 
 from __future__ import annotations
@@ -18,10 +20,11 @@ from backend.app.modules.games import errors
 from backend.app.modules.games.models.lobby import DiceRoll, Party
 from backend.app.modules.games.schemas.dice import DiceRollIn
 from backend.app.modules.games.services import game_state_access as access
-from backend.app.modules.games.services.dice_engine import DiceExpression, InvalidDiceExpression
+from backend.app.modules.games.services.game_state_access import GameStateContext
+from backend.app.modules.game_systems.rules.dice_engine import DiceExpression, InvalidDiceExpression
 
 
-async def _validate_party(session: AsyncSession, party_id: UUID, roller_id: UUID, context: access.GameStateContext) -> None:
+async def validate_party(session: AsyncSession, party_id: UUID, roller_id: UUID, context: GameStateContext) -> None:
 	parties = Party.__table__
 	statement = select(parties.c.game_id, parties.c.user_id, parties.c.is_active, parties.c.role_in_game).where(parties.c.id == party_id)
 	party = (await session.execute(statement)).mappings().one_or_none()
@@ -47,7 +50,7 @@ async def roll_dice(session: AsyncSession, session_id: UUID, roller_id: UUID, pa
 		raise errors.GameAccessDenied("Только мастер игры может выполнять скрытые броски")
 
 	if party_id is not None:
-		await _validate_party(session, party_id, roller_id, context)
+		await validate_party(session, party_id, roller_id, context)
 
 	result = expression.roll()
 	dice_roll = DiceRoll(

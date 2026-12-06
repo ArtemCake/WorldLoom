@@ -18,7 +18,7 @@ import os
 import unittest
 from uuid import uuid4
 
-from sqlalchemy import func, insert, null, select, text
+from sqlalchemy import func, insert, null, select, text, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
@@ -30,7 +30,7 @@ from backend.app.modules.game_systems.models.system_versions import (
 )
 from backend.app.modules.game_systems.rules.mechanic_codec import profile_to_mechanic
 from backend.app.modules.rules import errors
-from backend.app.modules.rules.models.books import RuleBook, RuleBookDraft
+from backend.app.modules.rules.models.books import RuleBook, RuleBookDraft, RuleBookText
 from backend.app.modules.rules.services.books.rulebook_service import (
     migrate_system_rulebook,
 )
@@ -51,6 +51,7 @@ _GAME_SYSTEMS = GameSystem.__table__
 _GAME_DRAFTS = GameSystemMechanicDraft.__table__
 _BOOKS = RuleBook.__table__
 _BOOK_DRAFTS = RuleBookDraft.__table__
+_BOOK_TEXTS = RuleBookText.__table__
 
 
 def database_url():
@@ -445,6 +446,111 @@ class MigrateRulebookPostgreSQLTests(PostgresTestCase):
         draft = await self.draft_row(first.book_id)
         self.assertEqual(draft["revision"], 3)
         self.assertEqual(draft["content_json"]["title"], "Правка автора")
+
+    # ------------------------------------------------------------------ #
+    # Приёмка ПР-47: прерывание посередине, откат и чтение после
+    # отключения прежней записи. Перенос обкатывается на копии базы
+    # дважды, поэтому любая из этих операций обязана оставлять схему
+    # в пригодном для повторного прогона состоянии.
+    # ------------------------------------------------------------------ #
+
+    async def deactivate(self, book_id):
+        """Отключить прежнюю запись книги (soft-delete, как делает миграция)."""
+        async with self.sessions.begin() as session:
+            await session.execute(
+                update(_BOOKS)
+                .where(_BOOKS.c.id == book_id)
+                .values(is_active=False)
+            )
+
+    async def read_working_draft(self, book_id, actor_id):
+        from backend.app.modules.rules.services.books import book_service
+
+        # get_working_draft требует транзакцию вызывающего слоя (_prepare).
+        async with self.sessions.begin() as session:
+            return await book_service.get_working_draft(session, book_id, actor_id)
+
+    async def test_rollback_of_finished_migration_leaves_no_trace(self):
+        """Откат завершённого переноса не оставляет следов и не мешает повтору.
+
+        Снимается вся внешняя транзакция, уже включавшая создание книги и
+        перенос содержания: ни книги, ни черновика, ни текстов. После
+        отката схема чиста, поэтому прогон переноса на копии базы проходит
+        заново и даёт полный результат.
+        """
+        with self.assertRaises(RuntimeError):
+            async with self.sessions.begin() as session:
+                await migrate_system_rulebook(
+                    session,
+                    system_id=self.system_id,
+                    actor_id=self.owner_id,
+                    rules_json=FULL_PROFILE,
+                    title="Правила системы",
+                )
+                raise RuntimeError("Обрыв соединения после переноса")
+
+        async with self.sessions() as session:
+            books = (await session.execute(select(func.count()).select_from(_BOOKS))).scalar_one()
+            drafts = (await session.execute(select(func.count()).select_from(_BOOK_DRAFTS))).scalar_one()
+            texts = (
+                await session.execute(select(func.count()).select_from(_BOOK_TEXTS))
+            ).scalar_one()
+
+        self.assertEqual((books, drafts, texts), (0, 0, 0), "Откат оставил записи переноса")
+
+        # Повторный прогон после отката работает как первый: перенос полный.
+        result = await self.migrate(FULL_PROFILE)
+        self.assertEqual(result.draft_revision, 2)
+        self.assertEqual(result.chapters, 2)
+        self.assertEqual(result.texts, 3)
+        self.assertEqual(await self.book_count(), 1)
+
+    async def test_previous_book_still_reads_after_deactivation(self):
+        """Чтение после отключения прежней записи: данные не теряются.
+
+        Отключённая запись недоступна постороннему и остаётся доступной
+        владельцу (перенесённое содержание не удалено), а её черновик не
+        меняется — повторный прогон миграции не переписывает тексты.
+        """
+        stranger = uuid4()
+        first = await self.migrate(FULL_PROFILE)
+
+        async with self.sessions.begin() as session:
+            await session.execute(USER_INSERT_SQL, user_values(stranger))
+
+        before = await self.draft_row(first.book_id)
+        await self.deactivate(first.book_id)
+
+        # Владелец читает перенесённое содержание и после отключения.
+        draft = await self.read_working_draft(first.book_id, self.owner_id)
+        self.assertEqual(len(draft.content_json.toc), len(before["content_json"]["toc"]))
+        self.assertEqual(draft.revision, before["revision"])
+
+        # Постороннему отключённая запись не отдаётся.
+        with self.assertRaises(errors.RuleBookNotFound):
+            await self.read_working_draft(first.book_id, stranger)
+
+        # Черновик прежней записи не тронут.
+        after = await self.draft_row(first.book_id)
+        self.assertEqual(after["revision"], before["revision"])
+        self.assertEqual(after["content_json"], before["content_json"])
+
+    async def test_repeat_migration_after_deactivation_reuses_previous_book(self):
+        """Повторный перенос после отключения прежней записи не создаёт дубликат.
+
+        Отключение прежней записи — штатная часть миграции (§26.3), а
+        перенос обязан распознавать уже перенесённую книгу и не создавать
+        дубликатов при повторе. Иначе второй прогон на копии базы упирается
+        в занятый slug.
+        """
+        first = await self.migrate(FULL_PROFILE)
+        await self.deactivate(first.book_id)
+
+        again = await self.migrate(FULL_PROFILE)
+
+        self.assertEqual(again.book_id, first.book_id)
+        self.assertEqual(await self.book_count(), 1)
+        self.assertEqual(again.draft_revision, 2, "Черновик перезаписан при повторном прогоне")
 
 
 if __name__ == "__main__":

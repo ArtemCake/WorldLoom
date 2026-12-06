@@ -18,6 +18,12 @@
 владельца блокируются SELECT ... FOR UPDATE, поэтому одновременные
 действия согласовываются на уровне БД, а независимые ресурсы не
 снимаются вместе.
+
+Ключ идемпотентности (§15.2): запись журнала несёт ``request_id`` —
+идентификатор команды. Повтор команды с тем же ключом (клиент не получил
+ответ) возвращает текущее состояние без второго списания; намеренный
+новый бросок передаёт другой ключ. Частичный уникальный индекс
+``(owner_key, request_id, code)`` держит это и на уровне БД.
 """
 
 from __future__ import annotations
@@ -168,7 +174,8 @@ def _new_change(
 	event_code: str | None,
 	source_type: str | None,
 	source_id: UUID | None,
-	comment: str | None,
+	request_id: UUID | None = None,
+	comment: str | None = None,
 ) -> SheetResourceChange:
 	return SheetResourceChange(
 		**_owner_columns(owner),
@@ -181,6 +188,7 @@ def _new_change(
 		event_code=event_code,
 		source_type=source_type,
 		source_id=source_id,
+		request_id=request_id,
 		comment=comment,
 	)
 
@@ -199,6 +207,7 @@ async def _commit_state(
 	event_code: str | None = None,
 	source_type: str | None = None,
 	source_id: UUID | None = None,
+	request_id: UUID | None = None,
 	comment: str | None = None,
 ) -> ResourceState:
 	"""Записать изменившиеся запасы и причину каждого изменения.
@@ -236,12 +245,49 @@ async def _commit_state(
 				event_code=event_code,
 				source_type=source_type,
 				source_id=source_id,
+				request_id=request_id,
 				comment=comment,
 			)
 		)
 
 	await session.flush()
 	return after
+
+
+async def _applied_state(
+	session: AsyncSession,
+	owner_id: UUID,
+	request_id: UUID | None,
+) -> ResourceState | None:
+	"""Найти исход уже выполненной команды с тем же ключом (§15.2).
+
+	Клиент, у которого потерялся ответ, повторяет команду с прежним
+	ключом. Повтор не должен списать второй раз: если запись журнала с
+	этим ключом уже есть, команда выполнена и состояние отдаётся как
+	есть, без новых записей.
+
+	Вызов выполняется после блокировки строк запасов, поэтому
+	одновременный повтор видит запись первого исполнения.
+	"""
+	if request_id is None:
+		return None
+
+	applied = (
+		await session.execute(
+			select(SheetResourceChange.id)
+			.where(
+				SheetResourceChange.owner_key == owner_id,
+				SheetResourceChange.request_id == request_id,
+			)
+			.limit(1)
+		)
+	).scalar_one_or_none()
+
+	if applied is None:
+		return None
+
+	values, _ = await _load_values(session, owner_id, for_update=False)
+	return ResourceState(values=values)
 
 
 async def init_resources(
@@ -295,18 +341,26 @@ async def spend_resources(
 	*,
 	source_type: str | None = None,
 	source_id: UUID | None = None,
+	request_id: UUID | None = None,
 	comment: str | None = None,
 ) -> ResourceState:
 	"""Списать ресурсы по стоимости действия (§10).
 
 	Недостаточный запас отклоняется ядром до записи: значение и журнал
 	остаются прежними, двойного списания не происходит (§27-F).
+
+	Pовтор команды с тем же ``request_id`` второго списания не создаёт
+	(§15.2); намеренный новый бросок передаёт другой ключ.
 	"""
 	_require_clean_session(session)
 	owner_id = _owner_key(owner)
 	profile, sheet = await _load_rules(session, owner)
 	definitions = _definitions(profile)
 	before, rows = await _load_values(session, owner_id, for_update=True)
+
+	repeat = await _applied_state(session, owner_id, request_id)
+	if repeat is not None:
+		return repeat
 
 	try:
 		updated = resource_engine.spend_resources(
@@ -333,6 +387,7 @@ async def spend_resources(
 		reason_type="spend",
 		source_type=source_type,
 		source_id=source_id,
+		request_id=request_id,
 		comment=comment,
 	)
 
@@ -344,14 +399,23 @@ async def restore_resources(
 	*,
 	source_type: str | None = None,
 	source_id: UUID | None = None,
+	request_id: UUID | None = None,
 	comment: str | None = None,
 ) -> ResourceState:
-	"""Восстановить заданное количество, не превышая максимум (§10)."""
+	"""Восстановить заданное количество, не превышая максимум (§10).
+
+	Pовтор команды с тем же ``request_id`` не создаёт двойного
+	восстановления (§15.2).
+	"""
 	_require_clean_session(session)
 	owner_id = _owner_key(owner)
 	profile, sheet = await _load_rules(session, owner)
 	definitions = _definitions(profile)
 	before, rows = await _load_values(session, owner_id, for_update=True)
+
+	repeat = await _applied_state(session, owner_id, request_id)
+	if repeat is not None:
+		return repeat
 
 	try:
 		updated = resource_engine.restore_resources(
@@ -378,6 +442,7 @@ async def restore_resources(
 		reason_type="restore",
 		source_type=source_type,
 		source_id=source_id,
+		request_id=request_id,
 		comment=comment,
 	)
 
@@ -387,18 +452,26 @@ async def recover_resources(
 	owner: StateOwner,
 	event: str,
 	*,
+	request_id: UUID | None = None,
 	comment: str | None = None,
 ) -> ResourceState:
 	"""Применить восстановление по подтверждённому событию (§10).
 
 	Условия наступления события проверяет вызывающая процедура; здесь
 	только сами запасы и журнал с кодом события.
+
+	Pовтор того же события с тем же ``request_id`` не восстанавливает
+	двойной объём (§15.2).
 	"""
 	_require_clean_session(session)
 	owner_id = _owner_key(owner)
 	profile, sheet = await _load_rules(session, owner)
 	definitions = _definitions(profile)
 	before, rows = await _load_values(session, owner_id, for_update=True)
+
+	repeat = await _applied_state(session, owner_id, request_id)
+	if repeat is not None:
+		return repeat
 
 	try:
 		updated = resource_engine.recover_resources(
@@ -424,6 +497,7 @@ async def recover_resources(
 		definitions=definitions,
 		reason_type="recover",
 		event_code=event,
+		request_id=request_id,
 		comment=comment,
 	)
 
@@ -499,12 +573,16 @@ async def set_resource_value(
 	code: str,
 	value: int,
 	*,
+	request_id: UUID | None = None,
 	comment: str | None = None,
 ) -> ResourceState:
 	"""Разрешённая ручная правка запаса (§10).
 
 	Значение проверяется против вычисленного максимума: абсолютная
 	правка не может создать второй источник правды о границе ресурса.
+
+	Pовтор команды с тем же ``request_id`` не создаёт второй записи
+	журнала (§15.2); итоговый запас при этом уже равен запрошенному.
 	"""
 	_require_clean_session(session)
 	owner_id = _owner_key(owner)
@@ -515,6 +593,11 @@ async def set_resource_value(
 		raise InvalidCharacterStateChange(f"Неизвестный ресурс: {code}")
 
 	before, rows = await _load_values(session, owner_id, for_update=True)
+
+	repeat = await _applied_state(session, owner_id, request_id)
+	if repeat is not None:
+		return repeat
+
 	maximums = resource_engine.resolve_resource_limits(profile, sheet, definitions)
 	maximum = maximums[code]
 
@@ -533,6 +616,7 @@ async def set_resource_value(
 		sheet=sheet,
 		definitions=definitions,
 		reason_type="manual",
+		request_id=request_id,
 		comment=comment,
 	)
 

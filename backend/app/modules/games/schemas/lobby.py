@@ -14,12 +14,16 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 GameStatus = Literal["draft", "active", "archived"]
 PrivacyLevel = Literal["public", "friends_only", "invite_only", "private"]
 PartyRole = Literal["player", "assistant_dm", "banned"]
+#: Формат кампании независим от наличия мира (ТЗ §5): ваншот может быть без мира.
+CampaignFormat = Literal["campaign", "one_shot"]
 
 
 class GameCreate(BaseModel):
 	system_id: UUID
 	title: str = Field(min_length=1, max_length=255)
 	description: str | None = None
+	world_id: UUID | None = None
+	campaign_format: CampaignFormat = "campaign"
 	privacy_level: PrivacyLevel = "invite_only"
 	voice_chat_config: dict | None = None
 	is_homebrew_allowed: bool = False
@@ -32,6 +36,8 @@ class GameCreate(BaseModel):
 class GameUpdate(BaseModel):
 	title: str | None = Field(default=None, min_length=1, max_length=255)
 	description: str | None = None
+	world_id: UUID | None = None
+	campaign_format: CampaignFormat | None = None
 	status: GameStatus | None = None
 	privacy_level: PrivacyLevel | None = None
 	voice_chat_config: dict | None = None
@@ -44,7 +50,8 @@ class GameUpdate(BaseModel):
 
 	@model_validator(mode="after")
 	def reject_required_nulls(self) -> GameUpdate:
-		for name in ("title", "status", "privacy_level", "is_homebrew_allowed"):
+		# world_id намеренно допускается null: это снятие мира с игры.
+		for name in ("title", "status", "privacy_level", "campaign_format", "is_homebrew_allowed"):
 			if name in self.model_fields_set and getattr(self, name) is None:
 				raise ValueError(f"Поле {name} не может быть null")
 
@@ -56,9 +63,11 @@ class GameRead(BaseModel):
 	id: UUID
 	master_id: UUID | None
 	system_id: UUID
+	world_id: UUID | None
 	title: str
 	description: str | None
 	status: GameStatus
+	campaign_format: CampaignFormat
 	privacy_level: PrivacyLevel
 	voice_chat_config: dict | None
 	is_homebrew_allowed: bool

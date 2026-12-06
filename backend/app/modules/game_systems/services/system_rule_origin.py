@@ -22,7 +22,7 @@ from typing import Any
 from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from backend.app.modules.game_systems.errors import (GameSystemNotFound, GameSystemRulesConflict, InvalidGameSystemRules)
+from backend.app.modules.game_systems.errors import (GameSystemNotFound, GameSystemRulesConflict, InvalidGameSystemRules, validation_reason)
 from backend.app.modules.game_systems.models.rule_engines import (RuleEngine, RuleEngineVersion)
 from backend.app.modules.game_systems.rules.mechanic_codec import (profile_to_mechanic)
 from backend.app.modules.game_systems.rules.rules_composition import compose_system_draft, compose_system_rules
@@ -75,22 +75,25 @@ def _assemble(version: Mapping[str, Any], overrides: dict[str, Any], executor_ve
 		base = validate_rules_profile(base)
 	except ValueError as exc:
 		raise GameSystemRulesConflict(
-			"Опубликованная основа не проходит проверку правил"
+			"Опубликованная основа не проходит проверку правил: "
+			f"{validation_reason(exc)}"
 		) from exc
 
 	try:
 		composer = compose_system_draft if draft_mode else compose_system_rules
 		effective = composer(base, overrides)
 	except ValueError as exc:
+		reason = validation_reason(exc)
+
 		if stored:
 			raise GameSystemRulesConflict(
 				"Сохранённые переопределения "
-				"не позволяют собрать профиль"
+				f"не позволяют собрать профиль: {reason}"
 			) from exc
 
 		raise InvalidGameSystemRules(
 			"Переданные переопределения "
-			"не позволяют собрать профиль"
+			f"не позволяют собрать профиль: {reason}"
 		) from exc
 
 	payload = effective.model_dump(mode="json")

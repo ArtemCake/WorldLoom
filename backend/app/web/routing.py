@@ -13,6 +13,7 @@ from backend.app.modules.users.api import router as users_router
 from backend.app.web.pages import router as pages_router
 from backend.app.modules.rules.api import router as rules_router
 from backend.app.modules.rules.pages import router as rules_pages_router
+from backend.app.modules.worlds.api import router as worlds_router
 
 def install_routes(app: FastAPI) -> None:
 	"""Подключить подготовленные агрегаторы один раз до запуска."""
@@ -32,6 +33,7 @@ def install_routes(app: FastAPI) -> None:
 		maps_router,
 		rules_router,
 		rules_pages_router,
+		worlds_router,
 		pages_router,
 	)
 

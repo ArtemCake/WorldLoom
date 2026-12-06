@@ -29,7 +29,7 @@ from typing import Any
 from uuid import UUID
 from sqlalchemy import func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from backend.app.modules.game_systems.errors import (GameSystemNotFound, GameSystemRulesConflict, GameSystemRulesStorageError, InvalidGameSystemRules)
+from backend.app.modules.game_systems.errors import (GameSystemNotFound, GameSystemRulesConflict, GameSystemRulesStorageError, InvalidGameSystemRules, validation_reason)
 from backend.app.modules.game_systems.models.game_systems import (GameSystem)
 from backend.app.modules.game_systems.models.system_versions import (GameSystemMechanicDraft, GameSystemMechanicVersion, GameSystemTextDraft, GameSystemTextVersion, GameSystemVersion)
 from backend.app.modules.game_systems.rules.mechanic_codec import (mechanic_to_profile, profile_to_mechanic, profile_to_text, split_overrides)
@@ -93,7 +93,8 @@ def _incoming_payload(profile: RulesProfile | None) -> dict[str, Any]:
 		return checked.model_dump(mode="json")
 	except ValueError as exc:
 		raise InvalidGameSystemRules(
-			"Структура профиля или его начальные значения недопустимы"
+			"Структура профиля или его начальные значения недоступны: "
+			f"{validation_reason(exc)}"
 		) from exc
 
 def _chapters_of(text: Mapping[str, Any] | None) -> dict[str, Any]:
@@ -568,7 +569,8 @@ async def publish_rules_version(session: AsyncSession, system_id: UUID, data: Ga
 		payload = _rules_payload(raw_rules)
 	except ValueError as exc:
 		raise GameSystemRulesConflict(
-			"Сохранённый черновик не проходит проверку правил"
+			"Сохранённый черновик не проходит проверку правил: "
+			f"{validation_reason(exc)}"
 		) from exc
 
 	chapters = payload.get("rulebook") or {}

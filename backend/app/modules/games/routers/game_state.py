@@ -12,9 +12,9 @@ from fastapi.responses import JSONResponse
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.modules.games.dependencies import ActorId, OperationSession, WRITE_DEPENDENCIES, write_operation
-from backend.app.modules.games.schemas.dice import DiceRollIn, DiceRollRead
+from backend.app.modules.games.schemas.dice import DiceRollIn, DiceRollRead, GameCheckIn
 from backend.app.modules.games.schemas.game_state import TokenCreate, TokenMove, TokenRead, TokenUpdate
-from backend.app.modules.games.services import dice_service, initiative_service, token_service
+from backend.app.modules.games.services import check_service, dice_service, initiative_service, token_service
 from backend.app.web.exception_handlers import GameErrorRoute
 
 
@@ -95,3 +95,9 @@ async def list_rolls(session_id: UUID, actor_id: ActorId, session: OperationSess
 		offset: int = Query(default=0, ge=0, le=1_000_000)) -> list[DiceRollRead]:
 	rolls = await dice_service.list_session_rolls(session, session_id, actor_id, limit=limit, offset=offset)
 	return [DiceRollRead.model_validate(item) for item in rolls]
+
+@router.post("/{session_id}/check", response_model=DiceRollRead, status_code=201, operation_id="rollCheck", dependencies=WRITE_DEPENDENCIES)
+async def roll_check(session_id: UUID, data: GameCheckIn, actor_id: ActorId, session: OperationSession) -> DiceRollRead:
+	"""Проверка по правилам игры: бросок и модификатор считает общее ядро."""
+	operation = check_service.roll_check(session, session_id, actor_id, data)
+	return await write_operation(session, _roll_result(session, operation))

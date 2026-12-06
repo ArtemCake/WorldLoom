@@ -115,6 +115,12 @@ _MODEL_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 		("Chat", "Message"),
 	),
 
+	# Миры — лор и материалы окружения, независимые от игры.
+	(
+		"backend.app.modules.worlds.models.world",
+		("World",),
+	),
+
 	# Карты и персонажи.
 	(
 		"backend.app.modules.maps.models",

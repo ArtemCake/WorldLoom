@@ -126,14 +126,16 @@ async def migrate_system_rulebook(
 
 	# Идемпотентность (§26.3): миграция обязана распознавать уже
 	# перенесённые записи и не создавать дубликатов при повторе или
-	# после частичного сбоя.
+	# после частичного сбоя. Отключённая прежняя запись тоже считается
+	# перенесённой: slug занят глобально (uq_rule_books_slug), поэтому
+	# второй прогон после отключения обязан распознать её, а не упасть с
+	# RuleBookConflict.
 	existing = (
 		await session.execute(
 			select(_BOOKS.c.id)
 			.where(
 				(_BOOKS.c.slug == slug)
 				& (_BOOKS.c.system_id == system_id)
-				& (_BOOKS.c.is_active.is_(True))
 			)
 		)
 	).scalar_one_or_none()

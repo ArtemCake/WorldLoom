@@ -21,6 +21,8 @@ from backend.app.modules.game_systems.models.game_systems import GameSystem
 from backend.app.modules.games import errors
 from backend.app.modules.games.models.lobby import Game, Invite, Party, Session as GameSession
 from backend.app.modules.games.schemas.lobby import GameCreate, GameUpdate, InviteCreate, SessionCreate, SessionUpdate
+from backend.app.modules.worlds import errors as world_errors
+from backend.app.modules.worlds import service as world_service
 
 
 DEFAULT_INVITE_LIFETIME = timedelta(minutes=10)
@@ -125,6 +127,24 @@ async def list_party(session: AsyncSession, game_id: UUID, user_id: UUID) -> lis
 	result = await session.execute(statement)
 	return list(result.scalars().all())
 
+async def _resolve_world(session: AsyncSession, world_id: UUID, system_id: UUID):
+	"""Проверить, что мир доступен для новой привязки и совместим с системой.
+
+	Мир другой системы — отказ: ТЗ §5 требует явную диагностику
+	несовместимого мира вместо молчаливого закрепления.
+	"""
+	try:
+		world = await world_service.assert_selectable(session, world_id)
+		world_service.assert_compatible(world, system_id)
+
+	except world_errors.WorldNotFound as exc:
+		raise errors.GameNotFound(str(exc)) from exc
+
+	except world_errors.WorldIncompatible as exc:
+		raise errors.GameStateConflict(str(exc)) from exc
+
+	return world
+
 async def create_game(session: AsyncSession, master_id: UUID, data: GameCreate) -> Game:
 	_require_clean_session(session)
 	systems = GameSystem.__table__
@@ -141,6 +161,9 @@ async def create_game(session: AsyncSession, master_id: UUID, data: GameCreate) 
 	if not system["is_active"]:
 		raise errors.GameStateConflict("Игровая система деактивирована. Создание новых игр недоступно.")
 
+	if data.world_id is not None:
+		await _resolve_world(session, data.world_id, data.system_id)
+
 	game = Game(master_id=master_id, status="draft", **data.model_dump())
 	session.add(game)
 	await session.flush()
@@ -151,8 +174,16 @@ async def create_game(session: AsyncSession, master_id: UUID, data: GameCreate) 
 async def update_game(session: AsyncSession, game_id: UUID, master_id: UUID, data: GameUpdate) -> Game:
 	_require_clean_session(session)
 	game = await _require_master(session, game_id, master_id)
+	changes = data.model_dump(exclude_unset=True)
 
-	for name, value in data.model_dump(exclude_unset=True).items():
+	if "world_id" in changes:
+		world_id = changes["world_id"]
+
+		# null снимает мир: ваншот вправе остаться без мира (ТЗ §5).
+		if world_id is not None:
+			await _resolve_world(session, world_id, game.system_id)
+
+	for name, value in changes.items():
 		setattr(game, name, value)
 
 	await session.flush()

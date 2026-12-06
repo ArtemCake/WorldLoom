@@ -14,12 +14,15 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validato
 GameStatus = Literal["draft", "active", "archived"]
 PrivacyLevel = Literal["public", "friends_only", "invite_only", "private"]
 PartyRole = Literal["player", "assistant_dm", "banned"]
+#: Порядок вступления (ТЗ §5): заявку подаёт игрок, решение остаётся за мастером.
+JoinRequestStatus = Literal["pending", "accepted", "rejected", "cancelled"]
 #: Формат кампании независим от наличия мира (ТЗ §5): ваншот может быть без мира.
 CampaignFormat = Literal["campaign", "one_shot"]
 
 
 class GameCreate(BaseModel):
 	system_id: UUID
+	rules_version_id: UUID | None = None
 	title: str = Field(min_length=1, max_length=255)
 	description: str | None = None
 	world_id: UUID | None = None
@@ -63,6 +66,7 @@ class GameRead(BaseModel):
 	id: UUID
 	master_id: UUID | None
 	system_id: UUID
+	rules_version_id: UUID | None
 	world_id: UUID | None
 	title: str
 	description: str | None
@@ -103,6 +107,32 @@ class InviteRead(BaseModel):
 
 class InviteClaim(BaseModel):
 	token: str = Field(min_length=1, max_length=64)
+
+class JoinRequestCreate(BaseModel):
+	message: str | None = Field(default=None, max_length=500)
+
+	@field_validator("message", mode="before")
+	@classmethod
+	def normalize_message(cls, value: object) -> object:
+		if isinstance(value, str):
+			value = value.strip()
+
+		return value or None
+
+class JoinRequestDecision(BaseModel):
+	accept: bool
+
+class JoinRequestRead(BaseModel):
+	model_config = ConfigDict(from_attributes=True)
+
+	id: UUID
+	game_id: UUID
+	user_id: UUID
+	status: JoinRequestStatus
+	message: str | None
+	decided_by: UUID | None
+	decided_at: datetime | None
+	created_at: datetime
 
 class SessionCreate(BaseModel):
 	title: str | None = Field(default=None, max_length=255)

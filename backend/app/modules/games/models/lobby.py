@@ -9,7 +9,7 @@
 from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
-from sqlalchemy import (Boolean, DateTime, ForeignKey, ForeignKeyConstraint, Integer, String, Text, inspect, text)
+from sqlalchemy import (Boolean, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, String, Text, inspect, text)
 from sqlalchemy.dialects.postgresql import (ARRAY, JSONB, UUID as PG_UUID)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.infrastructure.database.base import Base
@@ -147,6 +147,11 @@ class Game(Base):
 	)
 	invites: Mapped[list["Invite"]] = relationship(
 		"Invite",
+		back_populates="game",
+		cascade="all, delete-orphan",
+	)
+	join_requests: Mapped[list["GameJoinRequest"]] = relationship(
+		"GameJoinRequest",
 		back_populates="game",
 		cascade="all, delete-orphan",
 	)
@@ -312,6 +317,101 @@ class Invite(Base):
 	def __repr__(self) -> str:
                 """╨Э╨╡ ╤А╨░╤Б╨║╤А╤Л╨▓╨░╤В╤М ╤В╨╛╨║╨╡╨╜, ╨▓╨║╨╗╤О╤З╨░╤П ╨┐╨╡╤А╨▓╨╕╤З╨╜╤Л╨╣ ╨║╨╗╤О╤З ╨╕╨╖ ORM."""
                 return "<Invite(token=<hidden>)>"
+
+class GameJoinRequest(Base):
+	"""Заявка на вступление, которую подтверждает мастер (ТЗ §5).
+
+	Заявка отличается от приглашения направлением: её создаёт игрок, а
+	решение принимает мастер. Принятое приглашение даёт вступление сразу,
+	публичная заявка — только после подтверждения мастером. Допуск
+	персонажа остаётся отдельной операцией и здесь не выполняется.
+	"""
+
+	__tablename__ = "game_join_requests"
+	__table_args__ = (
+		CheckConstraint(
+			"status IN ('pending', 'accepted', 'rejected', 'cancelled')",
+			name="ck_game_join_requests_status",
+		),
+		# Решение существует ровно тогда, когда заявка закрыта: «pending»
+		# не может иметь автора решения, закрытая — обязана иметь дату.
+		CheckConstraint(
+			"(status = 'pending' AND decided_at IS NULL)"
+			" OR (status <> 'pending' AND decided_at IS NOT NULL)",
+			name="ck_game_join_requests_decision",
+		),
+		# Одна неотменённая заявка на пару игрок и игра: повтор нажатия
+		# не плодит дубликаты, которые мастер решал бы по отдельности.
+		Index(
+			"uq_game_join_requests_pending",
+			"game_id",
+			"user_id",
+			unique=True,
+			postgresql_where=text("status = 'pending'"),
+		),
+	)
+
+	id: Mapped[UUID] = mapped_column(
+		PG_UUID(as_uuid=True),
+		primary_key=True,
+		default=uuid4,
+	)
+	game_id: Mapped[UUID] = mapped_column(
+		PG_UUID(as_uuid=True),
+		ForeignKey("games.id", ondelete="CASCADE"),
+		nullable=False,
+		index=True,
+	)
+	user_id: Mapped[UUID] = mapped_column(
+		PG_UUID(as_uuid=True),
+		ForeignKey("users.id", ondelete="CASCADE"),
+		nullable=False,
+		index=True,
+	)
+	status: Mapped[str] = mapped_column(
+		String(20),
+		nullable=False,
+		server_default="pending",
+	)
+	message: Mapped[str | None] = mapped_column(
+		Text,
+		nullable=True,
+	)
+	decided_by: Mapped[UUID | None] = mapped_column(
+		PG_UUID(as_uuid=True),
+		ForeignKey("users.id", ondelete="SET NULL"),
+		nullable=True,
+		index=True,
+	)
+	decided_at: Mapped[datetime | None] = mapped_column(
+		DateTime(timezone=True),
+		nullable=True,
+	)
+	created_at: Mapped[datetime] = mapped_column(
+		DateTime(timezone=True),
+		server_default=text("now()"),
+	)
+	updated_at: Mapped[datetime] = mapped_column(
+		DateTime(timezone=True),
+		onupdate=text("now()"),
+		server_default=text("now()"),
+	)
+
+	game: Mapped["Game"] = relationship(
+		"Game",
+		back_populates="join_requests",
+	)
+	applicant: Mapped["User"] = relationship(
+		"User",
+		foreign_keys=[user_id],
+	)
+	decider: Mapped["User | None"] = relationship(
+		"User",
+		foreign_keys=[decided_by],
+	)
+
+	def __repr__(self) -> str:
+		return _identity_repr(self, label="GameJoinRequest")
 
 class Session(Base):
 	"""Отдельная игровая встреча внутри кампании."""

@@ -13,10 +13,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.infrastructure.database.session import (get_async_session)
 from backend.app.modules.auth.dependencies import (get_current_user)
-from backend.app.modules.game_systems.errors import (GameSystemError, GameSystemAccessDenied, GameSystemAccessGrantError, GameSystemNotFound, GameSystemRulesStorageError)
+from backend.app.modules.game_systems.errors import (GameSystemError, GameSystemAccessDenied, GameSystemAccessGrantError, GameSystemNotFound, GameSystemRulesConflict, GameSystemRulesStorageError)
 from backend.app.modules.game_systems.schemas.game_rules import (GameSystemRulesPublishedState, GameSystemRulesVersionRead)
 from backend.app.modules.game_systems.schemas.game_system_access import (GameSystemAccessGrantRead, GameSystemAccessGrantWrite, GameSystemAccessRead, GameSystemVisibilityWrite)
-from backend.app.modules.game_systems.services import (access_service, editor_service, grant_service)
+from backend.app.modules.game_systems.schemas.game_system_copy import GameSystemCopyRead, GameSystemCopyWrite
+from backend.app.modules.game_systems.services import (access_service, copy_service, editor_service, grant_service)
 from backend.app.modules.users.models.user import User
 from backend.app.modules.game_systems.schemas.game_rules import GameSystemRulesVersionPage
 from backend.app.modules.game_systems.schemas.game_system_versions import (
@@ -327,3 +328,77 @@ async def set_system_visibility(system_id: UUID, data: GameSystemVisibilityWrite
 
 	async with _access_operation(session):
 		return await grant_service.set_visibility(session, system_id, data.visibility_scope, current_user)
+
+
+# ── Копия и производная системы (ТЗ §14.1) ────────────────────────────────────
+
+@asynccontextmanager
+async def _reproduce_operation(session: AsyncSession) -> AsyncIterator[None]:
+	"""Закрыть транзакцию создания копии или производной одним порядком.
+
+	Занятые название и код — это нормальный конфликт (409), а не сбой:
+	уникальности карточки глобальны и проверяются до вставки.
+	"""
+	try:
+		yield
+
+	except GameSystemAccessDenied as exc:
+		await session.rollback()
+		raise HTTPException(
+			status_code=403,
+			detail="Недостаточно прав для операции с игровой системой",
+		) from exc
+
+	except GameSystemNotFound as exc:
+		await session.rollback()
+		raise HTTPException(
+			status_code=404,
+			detail="Система или публикация не найдена",
+		) from exc
+
+	except GameSystemRulesConflict as exc:
+		await session.rollback()
+		raise HTTPException(
+			status_code=409,
+			detail=str(exc),
+		) from exc
+
+	except IntegrityError as exc:
+		await session.rollback()
+		raise HTTPException(
+			status_code=409,
+			detail="Состояние системы изменилось, повторите операцию",
+		) from exc
+
+	except GameSystemError as exc:
+		logger.exception("Ошибка копирования игровой системы")
+		await session.rollback()
+		raise HTTPException(
+			status_code=500,
+			detail="Не удалось создать копию системы",
+		) from exc
+
+	else:
+		await session.commit()
+
+
+@router.post("/items/{system_id}/copy", response_model=GameSystemCopyRead, status_code=201,
+            operation_id="copyGameSystem", dependencies=[Depends(enforce_csrf)])
+async def copy_game_system(system_id: UUID, data: GameSystemCopyWrite, response: Response, session: SessionDependency,
+        current_user: CurrentUser) -> GameSystemCopyRead:
+	"""Создать независимую копию системы (право ``copy``)."""
+	response.headers["Cache-Control"] = "no-store"
+
+	async with _reproduce_operation(session):
+		return await copy_service.copy_system(session, system_id, current_user, name=data.name, slug=data.slug)
+
+
+@router.post("/items/{system_id}/derive", response_model=GameSystemCopyRead, status_code=201,
+            operation_id="deriveGameSystem", dependencies=[Depends(enforce_csrf)])
+async def derive_game_system(system_id: UUID, data: GameSystemCopyWrite, response: Response, session: SessionDependency,
+        current_user: CurrentUser) -> GameSystemCopyRead:
+	"""Создать производную с сохранённой связью (право ``derive``)."""
+	response.headers["Cache-Control"] = "no-store"
+
+	async with _reproduce_operation(session):
+		return await copy_service.derive_system(session, system_id, current_user, name=data.name, slug=data.slug)

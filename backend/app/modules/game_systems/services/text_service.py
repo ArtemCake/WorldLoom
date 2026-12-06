@@ -189,7 +189,10 @@ async def update_text_draft(
     payload = _text_payload(data.text.model_dump(mode="json"))
     _require_clean_session(session)
 
-    await _get_system(session, system_id, write=True)
+    # Карточку не меняем: держим её от удаления и правки, а саму запись
+    # сериализуем блокировкой строки черновика. Иначе правка текста ждала бы
+    # правку механики, хотя это разные элементы одного черновика (ТЗ §4.1).
+    await _get_system(session, system_id, write=False)
     draft = await _find_text_draft(session, system_id, write=True)
 
     if draft is None:

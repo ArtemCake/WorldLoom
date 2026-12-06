@@ -217,7 +217,10 @@ async def update_mechanic_draft(
     payload = _mechanic_payload(data.mechanic.model_dump(mode="json"))
     _require_clean_session(session)
 
-    await _get_system(session, system_id, write=True)
+    # Карточку не меняем: держим её от удаления и правки, а саму запись
+    # сериализуем блокировкой строки черновика. Иначе правка механики ждала
+    # бы правку текста, хотя это разные элементы одного черновика (ТЗ §4.1).
+    await _get_system(session, system_id, write=False)
     draft = await _find_mechanic_draft(session, system_id, write=True)
 
     if draft is None:

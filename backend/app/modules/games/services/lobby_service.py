@@ -18,9 +18,17 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload
 from backend.app.modules.game_systems.models.game_systems import GameSystem
+from backend.app.modules.game_systems.models.system_versions import GameSystemMechanicVersion
 from backend.app.modules.games import errors
-from backend.app.modules.games.models.lobby import Game, Invite, Party, Session as GameSession
-from backend.app.modules.games.schemas.lobby import GameCreate, GameUpdate, InviteCreate, SessionCreate, SessionUpdate
+from backend.app.modules.games.models.lobby import Game, GameJoinRequest, Invite, Party, Session as GameSession
+from backend.app.modules.games.schemas.lobby import (
+	GameCreate,
+	GameUpdate,
+	InviteCreate,
+	JoinRequestCreate,
+	SessionCreate,
+	SessionUpdate,
+)
 from backend.app.modules.worlds import errors as world_errors
 from backend.app.modules.worlds import service as world_service
 
@@ -145,6 +153,23 @@ async def _resolve_world(session: AsyncSession, world_id: UUID, system_id: UUID)
 
 	return world
 
+async def _resolve_rules_version(session: AsyncSession, version_id: UUID, system_id: UUID) -> None:
+	"""Проверить, что выпуск механики принадлежит этой системе.
+
+	Игра стоит на опубликованном выпуске (ТЗ §6): составной внешний ключ
+	схемы не дал бы закрепить чужой выпуск, но его отказ — это
+	IntegrityError без объяснения. Проверка даёт предметный отказ до вставки.
+	"""
+	versions = GameSystemMechanicVersion.__table__
+	statement = (
+		select(versions.c.id)
+		.where(versions.c.id == version_id, versions.c.system_id == system_id)
+		.limit(1)
+	)
+
+	if (await session.execute(statement)).scalar_one_or_none() is None:
+		raise errors.GameStateConflict("Выпуск правил не принадлежит этой игровой системе")
+
 async def create_game(session: AsyncSession, master_id: UUID, data: GameCreate) -> Game:
 	_require_clean_session(session)
 	systems = GameSystem.__table__
@@ -163,6 +188,11 @@ async def create_game(session: AsyncSession, master_id: UUID, data: GameCreate) 
 
 	if data.world_id is not None:
 		await _resolve_world(session, data.world_id, data.system_id)
+
+	# Игра обязана стоять на выпуске той же системы: схема это держит
+	# составным внешним ключом, но отказ нужен предметный, а не IntegrityError.
+	if data.rules_version_id is not None:
+		await _resolve_rules_version(session, data.rules_version_id, data.system_id)
 
 	game = Game(master_id=master_id, status="draft", **data.model_dump())
 	session.add(game)
@@ -287,6 +317,148 @@ async def claim_invite(session: AsyncSession, token: str, user_id: UUID) -> Part
 	invite.claimed_by = user_id
 	await session.flush()
 	return party
+
+# --------------------------------------------------------------------- #
+# Заявки на вступление: подаёт игрок, решение принимает мастер (ТЗ §5)
+# --------------------------------------------------------------------- #
+
+#: Порядок вступления, при котором заявка допустима. «invite_only» и
+#: «private» живут приглашениями; публичность карточки на это не влияет.
+JOINABLE_PRIVACY_LEVELS = frozenset({"public", "friends_only"})
+
+async def _get_join_request(session: AsyncSession, game_id: UUID, request_id: UUID, *, lock: bool = False) -> GameJoinRequest:
+	statement = (
+		select(GameJoinRequest)
+		.where(GameJoinRequest.id == request_id, GameJoinRequest.game_id == game_id)
+		.options(lazyload("*"))
+		.execution_options(populate_existing=True)
+	)
+
+	if lock:
+		statement = statement.with_for_update()
+
+	request = (await session.execute(statement)).scalar_one_or_none()
+
+	if request is None:
+		raise errors.JoinRequestNotFound("Заявка на вступление не найдена")
+
+	return request
+
+async def create_join_request(session: AsyncSession, game_id: UUID, user_id: UUID, data: JoinRequestCreate) -> GameJoinRequest:
+	"""Принять заявку игрока: вступление всё равно подтверждает мастер."""
+	_require_clean_session(session)
+	game = await _get_game(session, game_id, lock=True)
+
+	if game.privacy_level not in JOINABLE_PRIVACY_LEVELS:
+		raise errors.GameAccessDenied("В эту игру вступают только по приглашению")
+
+	if game.status == "archived":
+		raise errors.GameStateConflict("Архивированная игра не принимает заявки")
+
+	party = await _get_party(session, game_id, user_id, lock=True)
+
+	if party is not None and party.role_in_game == "banned":
+		raise errors.GameAccessDenied("Доступ к этой игре заблокирован")
+
+	if party is not None and party.is_active:
+		raise errors.GameStateConflict("Вы уже состоите в этой игре")
+
+	pending = (
+		select(GameJoinRequest.id)
+		.where(
+			GameJoinRequest.game_id == game_id,
+			GameJoinRequest.user_id == user_id,
+			GameJoinRequest.status == "pending",
+			)
+		.limit(1)
+	)
+
+	if (await session.execute(pending)).scalar_one_or_none() is not None:
+		raise errors.GameStateConflict("Заявка уже отправлена и ожидает решения")
+
+	request = GameJoinRequest(game_id=game_id, user_id=user_id, message=data.message, status="pending")
+	session.add(request)
+	await session.flush()
+	return request
+
+async def cancel_join_request(session: AsyncSession, game_id: UUID, user_id: UUID) -> GameJoinRequest:
+	"""Отозвать свою заявку: отзыв возможен до решения мастера."""
+	_require_clean_session(session)
+	await _get_game(session, game_id, lock=True)
+	statement = (
+		select(GameJoinRequest)
+		.where(
+			GameJoinRequest.game_id == game_id,
+			GameJoinRequest.user_id == user_id,
+			GameJoinRequest.status == "pending",
+			)
+		.options(lazyload("*"))
+		.with_for_update()
+		.execution_options(populate_existing=True)
+	)
+	request = (await session.execute(statement)).scalar_one_or_none()
+
+	if request is None:
+		raise errors.JoinRequestNotFound("Ваша заявка на вступление не найдена")
+
+	request.status = "cancelled"
+	request.decided_by = user_id
+	request.decided_at = datetime.now(timezone.utc)
+	await session.flush()
+	return request
+
+async def list_join_requests(session: AsyncSession, game_id: UUID, master_id: UUID, *, status: str | None = "pending") -> list[GameJoinRequest]:
+	"""Список заявок игры: их видит только мастер."""
+	_require_clean_session(session)
+	await _require_master(session, game_id, master_id)
+	statement = (
+		select(GameJoinRequest)
+		.where(GameJoinRequest.game_id == game_id)
+		.options(lazyload("*"))
+		.order_by(GameJoinRequest.created_at, GameJoinRequest.id)
+		.execution_options(populate_existing=True)
+	)
+
+	if status is not None:
+		statement = statement.where(GameJoinRequest.status == status)
+
+	result = await session.execute(statement)
+	return list(result.scalars().all())
+
+async def decide_join_request(session: AsyncSession, game_id: UUID, request_id: UUID, master_id: UUID, *, accept: bool) -> GameJoinRequest:
+	"""Подтвердить или отклонить заявку; подтверждение даёт вступление.
+
+	Допуск персонажа остаётся отдельной операцией: здесь появляется только
+	участие в игре, лист персонажа не создаётся и не меняется.
+	"""
+	_require_clean_session(session)
+	await _require_master(session, game_id, master_id)
+	request = await _get_join_request(session, game_id, request_id, lock=True)
+
+	if request.status != "pending":
+		raise errors.GameStateConflict("Заявка уже решена или отозвана")
+
+	party = None
+
+	if accept:
+		party = await _get_party(session, game_id, request.user_id, lock=True)
+
+		if party is not None and party.role_in_game == "banned":
+			raise errors.GameAccessDenied("Доступ к этой игре заблокирован")
+
+	request.status = "accepted" if accept else "rejected"
+	request.decided_by = master_id
+	request.decided_at = datetime.now(timezone.utc)
+
+	if accept and party is None:
+		session.add(
+			Party(game_id=game_id, user_id=request.user_id, role_in_game="player", is_active=True)
+		)
+	elif accept:
+		party.is_active = True
+
+	await session.flush()
+	return request
 
 async def is_game_master(session: AsyncSession, game_id: UUID, user_id: UUID) -> bool:
 	_require_clean_session(session)

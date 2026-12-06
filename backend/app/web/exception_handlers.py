@@ -114,6 +114,7 @@ def game_error_response(error: Exception) -> JSONResponse:
 					game_errors.GameSystemNotFound,
 					game_errors.PartyMemberNotFound,
 					game_errors.InviteNotFound,
+					game_errors.JoinRequestNotFound,
 					game_errors.GameCleanupJobNotFound,
 			),
 	):

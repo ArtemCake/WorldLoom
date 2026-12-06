@@ -5,7 +5,7 @@
 from __future__ import annotations
 from datetime import datetime
 from uuid import UUID, uuid4
-from sqlalchemy import (Boolean, DateTime, ForeignKey, String, Text, inspect, text)
+from sqlalchemy import (Boolean, CheckConstraint, DateTime, ForeignKey, String, Text, inspect, text)
 from sqlalchemy.dialects.postgresql import (JSONB, UUID as PG_UUID)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.infrastructure.database.base import Base
@@ -86,6 +86,43 @@ class GameSystem(Base):
 		nullable=True,
 		index=True,
 	)
+	# Происхождение по операции «копия» или «производная» (§14.1). Связь
+	# атрибуции: она переживает закрытие и архивирование оригинала, но прав
+	# на оригинал не даёт и опубликованные версии оригинала не раскрывает.
+	# Ограничение RESTRICT обязано сохраняться: удалённый оригинал лишал бы
+	# производные закреплённой за ними связи.
+	origin_system_id: Mapped[UUID | None] = mapped_column(
+		PG_UUID(as_uuid=True),
+		ForeignKey("game_systems.id", ondelete="RESTRICT"),
+		nullable=True,
+		index=True,
+	)
+	origin_kind: Mapped[str | None] = mapped_column(
+		String(20),
+		nullable=True,
+	)
+
+	__table_args__ = (
+			CheckConstraint(
+					"""
+					(
+							origin_system_id IS NULL
+							AND origin_kind IS NULL
+					)
+					OR
+					(
+							origin_system_id IS NOT NULL
+							AND origin_kind IN ('copy', 'derive')
+					)
+					""",
+					name="ck_game_systems_origin",
+			),
+			CheckConstraint(
+					"origin_system_id IS NULL OR origin_system_id <> id",
+					name="ck_game_systems_origin_not_self",
+			),
+	)
+
 	current_version: Mapped["GameSystemVersion | None"] = relationship(
 		"GameSystemVersion",
 		foreign_keys="GameSystem.current_version_id",

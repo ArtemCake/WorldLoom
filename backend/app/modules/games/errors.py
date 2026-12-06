@@ -35,6 +35,9 @@ class InviteNotFound(GameOperationError):
 class InviteExpired(GameOperationError):
 	"""Приглашение истекло или исчерпано."""
 
+class JoinRequestNotFound(GameOperationError):
+	"""Заявка на вступление не найдена."""
+
 class GameCommitOutcomeUnknown(GameOperationError):
 	"""Результат фиксации операции не подтверждён."""
 

@@ -11,8 +11,23 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.modules.games import errors
 from backend.app.modules.games.dependencies import ActorId, OperationSession, WRITE_DEPENDENCIES, get_resources, write_operation
-from backend.app.modules.games.schemas.lobby import GameCreate, GameRead, GameUpdate, InviteClaim, InviteCreate, InviteRead
-from backend.app.modules.games.schemas.lobby import PartyRead, PartyRoleUpdate, SessionCreate, SessionRead, SessionUpdate
+from backend.app.modules.games.schemas.lobby import (
+	GameCreate,
+	GameRead,
+	GameUpdate,
+	InviteClaim,
+	InviteCreate,
+	InviteRead,
+	JoinRequestCreate,
+	JoinRequestDecision,
+	JoinRequestRead,
+	JoinRequestStatus,
+	PartyRead,
+	PartyRoleUpdate,
+	SessionCreate,
+	SessionRead,
+	SessionUpdate,
+)
 from backend.app.modules.games.services import game_deletion_service
 from backend.app.modules.games.services import lobby_service as service
 from backend.app.web.exception_handlers import GameErrorRoute
@@ -81,6 +96,29 @@ async def update_party_role(game_id: UUID, user_id: UUID, data: PartyRoleUpdate,
 async def leave_game(game_id: UUID, actor_id: ActorId, session: OperationSession) -> Response:
 	await write_operation(session, service.leave_game(session, game_id, actor_id))
 	return Response(status_code=204)
+
+@router.post("/{game_id}/join", response_model=JoinRequestRead, status_code=201, operation_id="createJoinRequest", dependencies=WRITE_DEPENDENCIES)
+async def create_join_request(game_id: UUID, data: JoinRequestCreate, actor_id: ActorId, session: OperationSession) -> JoinRequestRead:
+	operation = service.create_join_request(session, game_id, actor_id, data)
+	return await write_operation(session, operation, JoinRequestRead.model_validate)
+
+@router.post("/{game_id}/join/cancel", status_code=204, operation_id="cancelJoinRequest", dependencies=WRITE_DEPENDENCIES)
+async def cancel_join_request(game_id: UUID, actor_id: ActorId, session: OperationSession) -> Response:
+	await write_operation(session, service.cancel_join_request(session, game_id, actor_id))
+	return Response(status_code=204)
+
+@router.get("/{game_id}/join-requests", response_model=list[JoinRequestRead], operation_id="listJoinRequests")
+async def list_join_requests(game_id: UUID, actor_id: ActorId, session: OperationSession,
+	status: JoinRequestStatus | None = "pending") -> list[JoinRequestRead]:
+	requests = await service.list_join_requests(session, game_id, actor_id, status=status)
+	return [JoinRequestRead.model_validate(request) for request in requests]
+
+@router.post("/{game_id}/join-requests/{request_id}/decision", response_model=JoinRequestRead,
+	operation_id="decideJoinRequest", dependencies=WRITE_DEPENDENCIES)
+async def decide_join_request(game_id: UUID, request_id: UUID, data: JoinRequestDecision,
+	actor_id: ActorId, session: OperationSession) -> JoinRequestRead:
+	operation = service.decide_join_request(session, game_id, request_id, actor_id, accept=data.accept)
+	return await write_operation(session, operation, JoinRequestRead.model_validate)
 
 @router.post("/{game_id}/invites", response_model=InviteRead, status_code=201, operation_id="createInvite", dependencies=WRITE_DEPENDENCIES)
 async def create_invite(game_id: UUID, data: InviteCreate, actor_id: ActorId, session: OperationSession) -> InviteRead:

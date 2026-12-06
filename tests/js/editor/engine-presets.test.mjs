@@ -11,6 +11,8 @@ import {
     parseEngineFormula
 } from '../../../frontend/src/js/features/game-systems/editor/engine-formula-text.js';
 
+import {createRulesBookState} from '../../../frontend/src/js/features/game-systems/book/book-state.js';
+
 test('каталог содержит отдельные редакции и собственную основу', () => {
     assert.deepEqual(
         listEnginePresets().map((item) => item.code),
@@ -311,4 +313,120 @@ test('D&D 2014 содержит исходные и вычисляемые по�
     assert.ok(
         Object.hasOwn(derived, 'armor_class_unarmored_base')
     );
+});
+
+// --------------------------------------------------------------------- //
+// Отказ применения пресета и повтор успешного сценария (ПР-53, ТЗ §16)
+// --------------------------------------------------------------------- //
+
+function ownRules() {
+    return {
+        schema_version: 3,
+        calculations: {
+            attributes: {endurance: {label: 'Выносливость', min_value: 1, max_value: 20}},
+            derived: {}
+        },
+        initial_attributes: {endurance: 10}
+    };
+}
+
+function bookState(overrides = {}) {
+    return createRulesBookState({
+        document: {
+            system: {
+                name: 'Пограничье',
+                slug: 'borderlands',
+                description: 'Правила приключений',
+                is_active: true,
+                rules_engine_version: '1.0'
+            },
+            rules: ownRules(),
+            origin: null,
+            ...overrides
+        },
+        mode: 'edit',
+        revision: 3
+    });
+}
+
+/**
+ * Повторяет обработчик кнопки «применить пресет» в редакторе книги
+ * (book-view.js): профиль создаётся до записи в черновик, поэтому отказ
+ * не оставляет в черновике неполного содержимого.
+ */
+function applyPreset(state, code) {
+    if (state.read().document.origin !== null) {
+        throw new Error(
+            'Нельзя заменить связанную основу локальным пресетом без отдельного перехода.'
+        );
+    }
+
+    const profile = createEnginePreset(code);
+
+    return state.update((draft) => {
+        draft.rules = profile;
+        draft.origin = null;
+    });
+}
+
+test('отказ неизвестного пресета оставляет черновик без изменений', () => {
+    const state = bookState();
+    const before = state.read().document.rules;
+
+    assert.throws(() => applyPreset(state, 'dnd5e_2028'), /Неизвестный стартовый шаблон/);
+
+    assert.deepEqual(state.read().document.rules, before);
+    assert.equal(state.read().dirty, false);
+});
+
+test('каждая редакция применяется после отказа и даёт полный профиль', () => {
+    for (const {code} of listEnginePresets()) {
+        const state = bookState();
+
+        assert.throws(() => applyPreset(state, `${code}-недоступна`));
+        assert.equal(state.read().dirty, false, `Отказ не должен менять черновик ${code}`);
+
+        assert.equal(applyPreset(state, code), true);
+
+        const rules = state.read().document.rules;
+
+        assert.deepEqual(rules, createEnginePreset(code));
+        assert.deepEqual(
+            Object.keys(rules.initial_attributes).sort(),
+            Object.keys(rules.calculations.attributes).sort(),
+            'Начальные значения должны покрывать все исходные показатели'
+        );
+    }
+});
+
+test('локальный пресет не подмешивается к связанной основе', () => {
+    const state = bookState({
+        origin: {publication: {version_number: 2}, overrides: {}}
+    });
+    const before = state.read().document;
+
+    assert.throws(() => applyPreset(state, 'custom'), /нельзя заменить связанную основу/i);
+
+    assert.deepEqual(state.read().document, before);
+    assert.equal(state.read().dirty, false);
+});
+
+test('конфликт сохранения запрещает пресет, повтор после возврата работает', () => {
+    const state = bookState();
+    const ticket = state.beginSave();
+
+    state.failWrite(ticket, {mustReload: true});
+
+    assert.throws(() => applyPreset(state, 'pf2e_remaster'), /Сначала загрузите/);
+    assert.equal(state.read().dirty, false);
+
+    // Возврат редактора: сервер отдал сохранённый черновик, состояние создаётся заново.
+    const restored = createRulesBookState({
+        document: state.read().document,
+        mode: 'edit',
+        revision: 4
+    });
+
+    assert.equal(applyPreset(restored, 'pf2e_remaster'), true);
+    assert.deepEqual(restored.read().document.rules, createEnginePreset('pf2e_remaster'));
 });

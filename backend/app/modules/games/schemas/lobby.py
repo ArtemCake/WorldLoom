@@ -16,6 +16,8 @@ PrivacyLevel = Literal["public", "friends_only", "invite_only", "private"]
 PartyRole = Literal["player", "assistant_dm", "banned"]
 #: Порядок вступления (ТЗ §5): заявку подаёт игрок, решение остаётся за мастером.
 JoinRequestStatus = Literal["pending", "accepted", "rejected", "cancelled"]
+#: Передача мастерства требует согласия получателя (ТЗ §6.1).
+MasterTransferStatus = Literal["pending", "accepted", "rejected", "cancelled", "expired"]
 #: Формат кампании независим от наличия мира (ТЗ §5): ваншот может быть без мира.
 CampaignFormat = Literal["campaign", "one_shot"]
 
@@ -132,6 +134,49 @@ class JoinRequestRead(BaseModel):
 	message: str | None
 	decided_by: UUID | None
 	decided_at: datetime | None
+	created_at: datetime
+
+class MasterTransferOffer(BaseModel):
+	to_user_id: UUID
+	expires_at: AwareDatetime | None = None
+
+class MasterTransferDecision(BaseModel):
+	accept: bool
+
+class MasterTransferRead(BaseModel):
+	model_config = ConfigDict(from_attributes=True)
+
+	id: UUID
+	game_id: UUID
+	from_user_id: UUID
+	to_user_id: UUID
+	status: MasterTransferStatus
+	expires_at: datetime
+	decided_at: datetime | None
+	created_at: datetime
+
+#: Состояния временного управления объектом игры (ТЗ §6.2).
+ObjectControlStatus = Literal["active", "revoked", "expired"]
+
+class ObjectControlGrant(BaseModel):
+	"""Выдать временное управление листом персонажа или НПС на срок."""
+
+	sheet_id: UUID
+	controller_id: UUID
+	expires_at: AwareDatetime | None = None
+
+
+class ObjectControlRead(BaseModel):
+	model_config = ConfigDict(from_attributes=True)
+
+	id: UUID
+	game_id: UUID
+	sheet_id: UUID
+	granted_by_id: UUID
+	controller_id: UUID
+	status: ObjectControlStatus
+	expires_at: datetime
+	ended_at: datetime | None
 	created_at: datetime
 
 class SessionCreate(BaseModel):

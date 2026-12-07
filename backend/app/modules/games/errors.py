@@ -38,6 +38,15 @@ class InviteExpired(GameOperationError):
 class JoinRequestNotFound(GameOperationError):
 	"""Заявка на вступление не найдена."""
 
+class MasterTransferNotFound(GameOperationError):
+	"""Предложение передать мастерство не найдено."""
+
+class ObjectControlNotFound(GameOperationError):
+	"""Выдача временного управления не найдена."""
+
+class CharacterSheetNotFound(GameOperationError):
+	"""Лист персонажа этой игры не найден."""
+
 class GameCommitOutcomeUnknown(GameOperationError):
 	"""Результат фиксации операции не подтверждён."""
 

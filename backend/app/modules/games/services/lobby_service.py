@@ -14,26 +14,36 @@ from __future__ import annotations
 import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload
+from backend.app.modules.characters.models import CharacterSheet
 from backend.app.modules.game_systems.models.game_systems import GameSystem
 from backend.app.modules.game_systems.models.system_versions import GameSystemMechanicVersion
 from backend.app.modules.games import errors
-from backend.app.modules.games.models.lobby import Game, GameJoinRequest, Invite, Party, Session as GameSession
+from backend.app.modules.games.models.lobby import Game, GameJoinRequest, GameObjectControl, Invite, MasterTransfer, Party, Session as GameSession
 from backend.app.modules.games.schemas.lobby import (
-	GameCreate,
-	GameUpdate,
-	InviteCreate,
-	JoinRequestCreate,
-	SessionCreate,
-	SessionUpdate,
+     GameCreate,
+     GameUpdate,
+     InviteCreate,
+     JoinRequestCreate,
+     MasterTransferOffer,
+     ObjectControlGrant,
+     SessionCreate,
+     SessionUpdate,
 )
 from backend.app.modules.worlds import errors as world_errors
 from backend.app.modules.worlds import service as world_service
 
 
 DEFAULT_INVITE_LIFETIME = timedelta(minutes=10)
+#: Срок жизни предложения передать мастерство. ТЗ §6.1 требует согласия, но
+#: не задаёт срок; забытое предложение не должно закреплять мастерство
+#: задним числом, поэтому срок ограничен и проверяется при решении.
+DEFAULT_TRANSFER_LIFETIME = timedelta(hours=24)
+#: Срок временного управления по умолчанию: ТЗ §6.2 требует срок, но не
+#: задаёт его величину; забытая выдача не должна действовать вечно.
+DEFAULT_CONTROL_LIFETIME = timedelta(hours=24)
 
 def _require_clean_session(session: AsyncSession) -> None:
 	"""Не допускать неявного сохранения посторонних ORM-изменений."""
@@ -460,11 +470,350 @@ async def decide_join_request(session: AsyncSession, game_id: UUID, request_id: 
 	await session.flush()
 	return request
 
+# --------------------------------------------------------------------- #
+# Передача мастерства: предлагает мастер, подтверждает получатель (ТЗ §6.1)
+# --------------------------------------------------------------------- #
+
+async def _get_master_transfer(session: AsyncSession, game_id: UUID, transfer_id: UUID, *, lock: bool = False) -> MasterTransfer:
+	statement = (
+		select(MasterTransfer)
+		.where(MasterTransfer.id == transfer_id, MasterTransfer.game_id == game_id)
+		.options(lazyload("*"))
+		.execution_options(populate_existing=True)
+	)
+
+	if lock:
+		statement = statement.with_for_update()
+
+	transfer = (await session.execute(statement)).scalar_one_or_none()
+
+	if transfer is None:
+		raise errors.MasterTransferNotFound("Предложение передать мастерство не найдено")
+
+	return transfer
+
+async def offer_master_transfer(session: AsyncSession, game_id: UUID, master_id: UUID,
+	data: MasterTransferOffer) -> MasterTransfer:
+	"""Предложить передать мастерство. Согласие получателя — отдельный шаг."""
+	_require_clean_session(session)
+	game = await _require_master(session, game_id, master_id)
+
+	if game.status == "archived":
+		raise errors.GameStateConflict("Архивированную игру нельзя передавать")
+
+	if data.to_user_id == master_id:
+		raise errors.InvalidGameInput("Нельзя передать мастерство самому себе")
+
+	receiver = await _get_party(session, game_id, data.to_user_id, lock=True)
+
+	if receiver is None or not receiver.is_active:
+		raise errors.PartyMemberNotFound("Получатель не состоит в этой игре")
+
+	if receiver.role_in_game == "banned":
+		raise errors.GameAccessDenied("Забаненному участнику мастерство не передаётся")
+
+	now = datetime.now(timezone.utc)
+	expires_at = data.expires_at if data.expires_at is not None else now + DEFAULT_TRANSFER_LIFETIME
+
+	if expires_at <= now:
+		raise errors.InvalidGameInput("Срок согласия на передачу должен быть в будущем")
+
+	pending = (
+		select(MasterTransfer.id)
+		.where(
+			MasterTransfer.game_id == game_id,
+			MasterTransfer.status == "pending",
+			MasterTransfer.expires_at > now,
+		)
+		.limit(1)
+	)
+
+	if (await session.execute(pending)).scalar_one_or_none() is not None:
+		raise errors.GameStateConflict("Для этой игры уже есть неоткрытое предложение передачи")
+
+	transfer = MasterTransfer(
+		game_id=game_id,
+		from_user_id=master_id,
+		to_user_id=data.to_user_id,
+		status="pending",
+		expires_at=expires_at,
+	)
+	session.add(transfer)
+	await session.flush()
+	return transfer
+
+async def list_master_transfers(session: AsyncSession, game_id: UUID, master_id: UUID) -> list[MasterTransfer]:
+	"""Все предложения передачи игры: их видит только действующий мастер."""
+	_require_clean_session(session)
+	await _require_master(session, game_id, master_id)
+	statement = (
+		select(MasterTransfer)
+		.where(MasterTransfer.game_id == game_id)
+		.options(lazyload("*"))
+		.order_by(MasterTransfer.created_at, MasterTransfer.id)
+		.execution_options(populate_existing=True)
+	)
+	result = await session.execute(statement)
+	return list(result.scalars().all())
+
+async def list_incoming_master_transfers(session: AsyncSession, user_id: UUID) -> list[MasterTransfer]:
+	"""Неоткрытые предложения, адресованные этому пользователю.
+
+	Получатель ещё не мастер, поэтому список игры ему недоступен: входящие
+	нужно показывать отдельной выдачей, иначе согласие не на что дать.
+	"""
+	_require_clean_session(session)
+	statement = (
+		select(MasterTransfer)
+		.where(
+			MasterTransfer.to_user_id == user_id,
+			MasterTransfer.status == "pending",
+			MasterTransfer.expires_at > datetime.now(timezone.utc),
+			)
+		.options(lazyload("*"))
+		.order_by(MasterTransfer.created_at, MasterTransfer.id)
+		.execution_options(populate_existing=True)
+	)
+	result = await session.execute(statement)
+	return list(result.scalars().all())
+
+async def cancel_master_transfer(session: AsyncSession, game_id: UUID, transfer_id: UUID,
+	master_id: UUID) -> MasterTransfer:
+	"""Отозвать своё предложение до согласия получателя."""
+	_require_clean_session(session)
+	await _require_master(session, game_id, master_id)
+	transfer = await _get_master_transfer(session, game_id, transfer_id, lock=True)
+
+	if transfer.status != "pending":
+		raise errors.GameStateConflict("Предложение передачи уже закрыто")
+
+	transfer.status = "cancelled"
+	transfer.decided_at = datetime.now(timezone.utc)
+	await session.flush()
+	return transfer
+
+async def decide_master_transfer(session: AsyncSession, game_id: UUID, transfer_id: UUID,
+	user_id: UUID, *, accept: bool) -> MasterTransfer:
+	"""Согласиться или отказаться; согласие передаёт мастерство.
+
+	Действующий мастер переключается только здесь: до согласия у игры ровно
+	один мастер и предложение ни на что не влияет. Истёкшее срок предложение
+	закрывается как expired и не может закрепить мастерство задним числом.
+	"""
+	_require_clean_session(session)
+	game = await _get_game(session, game_id, lock=True)
+	transfer = await _get_master_transfer(session, game_id, transfer_id, lock=True)
+
+	if transfer.to_user_id != user_id:
+		raise errors.GameAccessDenied("Решать может только получатель предложения")
+
+	if transfer.status != "pending":
+		raise errors.GameStateConflict("Предложение передачи уже закрыто")
+
+	now = datetime.now(timezone.utc)
+
+	if transfer.expires_at <= now:
+		raise errors.GameStateConflict("Срок согласия на передачу истёк")
+
+	if not accept:
+		transfer.status = "rejected"
+		transfer.decided_at = now
+		await session.flush()
+		return transfer
+
+	transfer.status = "accepted"
+	transfer.decided_at = now
+	game.master_id = user_id
+	await session.flush()
+	return transfer
+
 async def is_game_master(session: AsyncSession, game_id: UUID, user_id: UUID) -> bool:
+	"""Проверить, что пользователь — действующий мастер игры."""
 	_require_clean_session(session)
 	statement = select(Game.master_id).where(Game.id == game_id)
 	master_id = (await session.execute(statement)).scalar_one_or_none()
 	return master_id is not None and master_id == user_id
+
+
+# --------------------------------------------------------------------- #
+# Временное управление: выдача, отзыв, истечение срока (ТЗ §6.2)
+# --------------------------------------------------------------------- #
+
+async def _close_expired_object_controls(session: AsyncSession, *, sheet_id: UUID) -> None:
+	"""Закрыть истёкшие active-выдачи листа перед новой выдачей.
+
+	ТЗ §6.2: «назначить срок». Истёкшее время не может действовать задним
+	числом, а частичный уникальный индекс не различает статус по сроку,
+	поэтому просроченную выдачу нужно закрыть до проверки занятого объекта.
+	"""
+	now = datetime.now(timezone.utc)
+	await session.execute(
+		update(GameObjectControl)
+		.where(
+			GameObjectControl.sheet_id == sheet_id,
+			GameObjectControl.status == "active",
+			GameObjectControl.expires_at <= now,
+		)
+		.values(status="expired", ended_at=now),
+	)
+	await session.flush()
+
+
+async def _get_object_control(
+	session: AsyncSession, game_id: UUID, control_id: UUID, *, lock: bool = False,
+) -> GameObjectControl:
+	statement = (
+		select(GameObjectControl)
+		.where(GameObjectControl.id == control_id, GameObjectControl.game_id == game_id)
+		.options(lazyload("*"))
+		.execution_options(populate_existing=True)
+	)
+	if lock:
+		statement = statement.with_for_update()
+	control = (await session.execute(statement)).scalar_one_or_none()
+	if control is None:
+		raise errors.ObjectControlNotFound("Выдача временного управления не найдена")
+	return control
+
+
+async def grant_object_control(
+	session: AsyncSession, game_id: UUID, master_id: UUID, data: ObjectControlGrant,
+) -> GameObjectControl:
+	"""Выдать временное управление листом персонажа или НПС.
+
+	ТЗ: «Мастер управляет любым персонажем и может временно передать
+	персонажа или НПС другому игроку, назначить срок и отозвать доступ.
+	У одного персонажа одновременно один управляющий».
+	"""
+	_require_clean_session(session)
+	await _require_master(session, game_id, master_id)
+
+	if data.controller_id == master_id:
+		raise errors.InvalidGameInput("Мастер и так управляет любым персонажем")
+
+	now = datetime.now(timezone.utc)
+	expires_at = data.expires_at if data.expires_at is not None else now + DEFAULT_CONTROL_LIFETIME
+
+	if expires_at <= now:
+		raise errors.InvalidGameInput("Срок управления должен быть в будущем")
+
+	# Лист должен принадлежать этой игре.
+	sheet = (
+		await session.execute(
+			select(CharacterSheet.id)
+			.where(CharacterSheet.id == data.sheet_id, CharacterSheet.game_id == game_id)
+		)
+	).scalar_one_or_none()
+	if sheet is None:
+		raise errors.CharacterSheetNotFound("Лист персонажа этой игры не найден")
+
+	# Управляющий — активный участник.
+	controller = await _get_party(session, game_id, data.controller_id, lock=True)
+	if controller is None or not controller.is_active:
+		raise errors.PartyMemberNotFound("Управляющий не состоит в этой игре")
+	if controller.role_in_game == "banned":
+		raise errors.GameAccessDenied("Забаненному участнику управление не выдаётся")
+
+	# Закрыть истёкшие active-выдачи этого листа.
+	await _close_expired_object_controls(session, sheet_id=data.sheet_id)
+
+	# Уникальный индекс: один active на лист.
+	active = (
+		await session.execute(
+			select(GameObjectControl.id)
+			.where(GameObjectControl.sheet_id == data.sheet_id, GameObjectControl.status == "active")
+			.limit(1)
+		)
+	).scalar_one_or_none()
+	if active is not None:
+		raise errors.GameStateConflict("У этого объекта уже есть действующий управляющий")
+
+	control = GameObjectControl(
+		game_id=game_id,
+		sheet_id=data.sheet_id,
+		granted_by_id=master_id,
+		controller_id=data.controller_id,
+		status="active",
+		expires_at=expires_at,
+	)
+	session.add(control)
+	await session.flush()
+	return control
+
+
+async def list_object_controls(
+	session: AsyncSession, game_id: UUID, master_id: UUID,
+) -> list[GameObjectControl]:
+	"""Все выдачи управления игры: их видит только действующий мастер.
+
+	История возвращается как есть, включая просроченные active-записи:
+	выдача закрывается в изменяющей операции, а не при чтении.
+	"""
+	_require_clean_session(session)
+	await _require_master(session, game_id, master_id)
+	statement = (
+		select(GameObjectControl)
+		.where(GameObjectControl.game_id == game_id)
+		.options(lazyload("*"))
+		.order_by(GameObjectControl.created_at, GameObjectControl.id)
+		.execution_options(populate_existing=True)
+	)
+	result = await session.execute(statement)
+	return list(result.scalars().all())
+
+
+async def list_controlled_objects(session: AsyncSession, user_id: UUID) -> list[GameObjectControl]:
+	"""Объекты, которыми пользователь управляет прямо сейчас.
+
+	ТЗ: «один игрок может управлять несколькими объектами». Просроченная
+	выдача недействующая, даже если её статус ещё не закрыт.
+	"""
+	_require_clean_session(session)
+	statement = (
+		select(GameObjectControl)
+		.where(
+			GameObjectControl.controller_id == user_id,
+			GameObjectControl.status == "active",
+			GameObjectControl.expires_at > datetime.now(timezone.utc),
+		)
+		.options(lazyload("*"))
+		.order_by(GameObjectControl.created_at, GameObjectControl.id)
+		.execution_options(populate_existing=True)
+	)
+	result = await session.execute(statement)
+	return list(result.scalars().all())
+
+
+async def revoke_object_control(
+	session: AsyncSession, game_id: UUID, control_id: UUID, master_id: UUID,
+) -> GameObjectControl:
+	"""Отозвать выдачу до истечения срока."""
+	_require_clean_session(session)
+	await _require_master(session, game_id, master_id)
+	control = await _get_object_control(session, game_id, control_id, lock=True)
+
+	if control.status != "active":
+		raise errors.GameStateConflict("Выдача уже закрыта")
+
+	control.status = "revoked"
+	control.ended_at = datetime.now(timezone.utc)
+	await session.flush()
+	return control
+
+
+async def is_object_controller(
+	session: AsyncSession, sheet_id: UUID, user_id: UUID,
+) -> bool:
+	"""Проверить, что пользователь — активный управляющий листа."""
+	now = datetime.now(timezone.utc)
+	statement = select(GameObjectControl.id).where(
+		GameObjectControl.sheet_id == sheet_id,
+		GameObjectControl.controller_id == user_id,
+		GameObjectControl.status == "active",
+		GameObjectControl.expires_at > now,
+	)
+	return (await session.execute(statement)).scalar_one_or_none() is not None
+
 
 async def start_session(session: AsyncSession, game_id: UUID, master_id: UUID, data: SessionCreate) -> GameSession:
 	_require_clean_session(session)

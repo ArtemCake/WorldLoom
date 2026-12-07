@@ -22,6 +22,11 @@ from backend.app.modules.games.schemas.lobby import (
 	JoinRequestDecision,
 	JoinRequestRead,
 	JoinRequestStatus,
+	MasterTransferDecision,
+	MasterTransferOffer,
+	MasterTransferRead,
+	ObjectControlGrant,
+	ObjectControlRead,
 	PartyRead,
 	PartyRoleUpdate,
 	SessionCreate,
@@ -69,6 +74,16 @@ async def create_game(data: GameCreate, actor_id: ActorId, session: OperationSes
 @router.post("/invites/claim", response_model=PartyRead, operation_id="claimInvite", dependencies=WRITE_DEPENDENCIES)
 async def claim_invite(data: InviteClaim, actor_id: ActorId, session: OperationSession) -> PartyRead:
 	return await write_operation(session, service.claim_invite(session, data.token, actor_id), PartyRead.model_validate)
+
+@router.get("/master-transfers/incoming", response_model=list[MasterTransferRead], operation_id="listIncomingMasterTransfers")
+async def list_incoming_master_transfers(actor_id: ActorId, session: OperationSession) -> list[MasterTransferRead]:
+	transfers = await service.list_incoming_master_transfers(session, actor_id)
+	return [MasterTransferRead.model_validate(transfer) for transfer in transfers]
+
+@router.get("/object-controls/mine", response_model=list[ObjectControlRead], operation_id="listMyObjectControls")
+async def list_my_object_controls(actor_id: ActorId, session: OperationSession) -> list[ObjectControlRead]:
+	controls = await service.list_controlled_objects(session, actor_id)
+	return [ObjectControlRead.model_validate(c) for c in controls]
 
 @router.get("/{game_id}", response_model=GameRead, operation_id="getGame")
 async def get_game(game_id: UUID, actor_id: ActorId, session: OperationSession) -> GameRead:
@@ -119,6 +134,50 @@ async def decide_join_request(game_id: UUID, request_id: UUID, data: JoinRequest
 	actor_id: ActorId, session: OperationSession) -> JoinRequestRead:
 	operation = service.decide_join_request(session, game_id, request_id, actor_id, accept=data.accept)
 	return await write_operation(session, operation, JoinRequestRead.model_validate)
+
+@router.post("/{game_id}/master-transfers", response_model=MasterTransferRead, status_code=201,
+	operation_id="offerMasterTransfer", dependencies=WRITE_DEPENDENCIES)
+async def offer_master_transfer(game_id: UUID, data: MasterTransferOffer, actor_id: ActorId,
+	session: OperationSession) -> MasterTransferRead:
+	operation = service.offer_master_transfer(session, game_id, actor_id, data)
+	return await write_operation(session, operation, MasterTransferRead.model_validate)
+
+@router.get("/{game_id}/master-transfers", response_model=list[MasterTransferRead], operation_id="listMasterTransfers")
+async def list_master_transfers(game_id: UUID, actor_id: ActorId, session: OperationSession) -> list[MasterTransferRead]:
+	transfers = await service.list_master_transfers(session, game_id, actor_id)
+	return [MasterTransferRead.model_validate(transfer) for transfer in transfers]
+
+@router.post("/{game_id}/master-transfers/{transfer_id}/cancel", status_code=204,
+	operation_id="cancelMasterTransfer", dependencies=WRITE_DEPENDENCIES)
+async def cancel_master_transfer(game_id: UUID, transfer_id: UUID, actor_id: ActorId, session: OperationSession) -> Response:
+	await write_operation(session, service.cancel_master_transfer(session, game_id, transfer_id, actor_id))
+	return Response(status_code=204)
+
+@router.post("/{game_id}/master-transfers/{transfer_id}/decision", response_model=MasterTransferRead,
+	operation_id="decideMasterTransfer", dependencies=WRITE_DEPENDENCIES)
+async def decide_master_transfer(game_id: UUID, transfer_id: UUID, data: MasterTransferDecision,
+	actor_id: ActorId, session: OperationSession) -> MasterTransferRead:
+	operation = service.decide_master_transfer(session, game_id, transfer_id, actor_id, accept=data.accept)
+	return await write_operation(session, operation, MasterTransferRead.model_validate)
+
+@router.post("/{game_id}/object-controls", response_model=ObjectControlRead, status_code=201,
+	operation_id="grantObjectControl", dependencies=WRITE_DEPENDENCIES)
+async def grant_object_control(game_id: UUID, data: ObjectControlGrant, actor_id: ActorId,
+	session: OperationSession) -> ObjectControlRead:
+	operation = service.grant_object_control(session, game_id, actor_id, data)
+	return await write_operation(session, operation, ObjectControlRead.model_validate)
+
+@router.get("/{game_id}/object-controls", response_model=list[ObjectControlRead], operation_id="listObjectControls")
+async def list_object_controls(game_id: UUID, actor_id: ActorId, session: OperationSession) -> list[ObjectControlRead]:
+	controls = await service.list_object_controls(session, game_id, actor_id)
+	return [ObjectControlRead.model_validate(c) for c in controls]
+
+@router.post("/{game_id}/object-controls/{control_id}/revoke", status_code=204,
+	operation_id="revokeObjectControl", dependencies=WRITE_DEPENDENCIES)
+async def revoke_object_control(game_id: UUID, control_id: UUID, actor_id: ActorId,
+	session: OperationSession) -> Response:
+	await write_operation(session, service.revoke_object_control(session, game_id, control_id, actor_id))
+	return Response(status_code=204)
 
 @router.post("/{game_id}/invites", response_model=InviteRead, status_code=201, operation_id="createInvite", dependencies=WRITE_DEPENDENCIES)
 async def create_invite(game_id: UUID, data: InviteCreate, actor_id: ActorId, session: OperationSession) -> InviteRead:

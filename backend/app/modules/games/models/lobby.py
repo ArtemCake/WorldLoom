@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 from sqlalchemy import (Boolean, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, String, Text, inspect, text)
-from sqlalchemy.dialects.postgresql import (ARRAY, JSONB, UUID as PG_UUID)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.infrastructure.database.base import Base
 
@@ -152,6 +152,17 @@ class Game(Base):
 	)
 	join_requests: Mapped[list["GameJoinRequest"]] = relationship(
 		"GameJoinRequest",
+		back_populates="game",
+		cascade="all, delete-orphan",
+	)
+	master_transfers: Mapped[list["MasterTransfer"]] = relationship(
+		"MasterTransfer",
+		foreign_keys="MasterTransfer.game_id",
+		cascade="all, delete-orphan",
+	)
+	object_controls: Mapped[list["GameObjectControl"]] = relationship(
+		"GameObjectControl",
+		foreign_keys="GameObjectControl.game_id",
 		back_populates="game",
 		cascade="all, delete-orphan",
 	)
@@ -412,6 +423,210 @@ class GameJoinRequest(Base):
 
 	def __repr__(self) -> str:
 		return _identity_repr(self, label="GameJoinRequest")
+
+class MasterTransfer(Base):
+	"""Предложение передать мастерство, требующее согласия получателя (ТЗ §6.1).
+
+	ТЗ: «У игры ровно один действующий мастер. Передача роли — после
+	согласия нового мастера». Поэтому передача — двухшаговая операция:
+	текущий мастер предлагает, получатель подтверждает. Предложение
+	ограничено сроком: истёкшее согласие не закрепляет мастерство задним
+	числом.
+	"""
+
+	__tablename__ = "game_master_transfers"
+	__table_args__ = (
+		CheckConstraint(
+			"status IN ('pending', 'accepted', 'rejected', 'cancelled', 'expired')",
+			name="ck_game_master_transfers_status",
+		),
+		# Нельзя предложить мастерство самому себе: это не передача.
+		CheckConstraint(
+			"from_user_id <> to_user_id",
+			name="ck_game_master_transfers_not_self",
+		),
+		# Решение существует ровно тогда, когда предложение закрыто.
+		CheckConstraint(
+			"(status = 'pending' AND decided_at IS NULL)"
+			" OR (status <> 'pending' AND decided_at IS NOT NULL)",
+			name="ck_game_master_transfers_decision",
+		),
+		# Одно неоткрытое предложение на игру: у игры ровно один мастер,
+		# два висящих предложения дали бы двух претендентов.
+		Index(
+			"uq_game_master_transfers_pending",
+			"game_id",
+			unique=True,
+			postgresql_where=text("status = 'pending'"),
+		),
+	)
+
+	id: Mapped[UUID] = mapped_column(
+		PG_UUID(as_uuid=True),
+		primary_key=True,
+		default=uuid4,
+	)
+	game_id: Mapped[UUID] = mapped_column(
+		PG_UUID(as_uuid=True),
+		ForeignKey("games.id", ondelete="CASCADE"),
+		nullable=False,
+		index=True,
+	)
+	from_user_id: Mapped[UUID] = mapped_column(
+		PG_UUID(as_uuid=True),
+		ForeignKey("users.id", ondelete="CASCADE"),
+		nullable=False,
+		index=True,
+	)
+	to_user_id: Mapped[UUID] = mapped_column(
+		PG_UUID(as_uuid=True),
+		ForeignKey("users.id", ondelete="CASCADE"),
+		nullable=False,
+		index=True,
+	)
+	status: Mapped[str] = mapped_column(
+		String(20),
+		nullable=False,
+		server_default="pending",
+	)
+	expires_at: Mapped[datetime] = mapped_column(
+		DateTime(timezone=True),
+		nullable=False,
+	)
+	decided_at: Mapped[datetime | None] = mapped_column(
+		DateTime(timezone=True),
+		nullable=True,
+	)
+	created_at: Mapped[datetime] = mapped_column(
+		DateTime(timezone=True),
+		server_default=text("now()"),
+	)
+	updated_at: Mapped[datetime] = mapped_column(
+		DateTime(timezone=True),
+		onupdate=text("now()"),
+		server_default=text("now()"),
+	)
+
+	game: Mapped["Game"] = relationship(
+		"Game",
+		foreign_keys=[game_id],
+		back_populates="master_transfers",
+	)
+	from_user: Mapped["User"] = relationship(
+		"User",
+		foreign_keys=[from_user_id],
+	)
+	to_user: Mapped["User"] = relationship(
+		"User",
+		foreign_keys=[to_user_id],
+	)
+
+	def __repr__(self) -> str:
+		return _identity_repr(self, label="MasterTransfer")
+
+class GameObjectControl(Base):
+	"""Временное управление персонажем или НПС, выданное мастером (ТЗ §6.2).
+
+	ТЗ: «Мастер управляет любым персонажем и может временно передать
+	персонажа или НПС другому игроку, назначить срок и отозвать доступ.
+	У одного персонажа одновременно один управляющий игрок; один игрок
+	может управлять несколькими объектами».
+
+	Объект — строка character_sheets: ею одинаково описываются персонажи
+	игроков и НПС игры. Выдача не меняет владельца: после истечения срока
+	или отзыва действуют обычные правила доступа.
+	"""
+
+	__tablename__ = "game_object_controls"
+	__table_args__ = (
+		CheckConstraint(
+			"status IN ('active', 'revoked', 'expired')",
+			name="ck_game_object_controls_status",
+		),
+		# Закрытая выдача обязательно имеет отметку окончания.
+		CheckConstraint(
+			"(status = 'active' AND ended_at IS NULL)"
+			" OR (status <> 'active' AND ended_at IS NOT NULL)",
+			name="ck_game_object_controls_closure",
+		),
+		# У объекта ровно один действующий управляющий. Просроченные
+		# выдачи закрываются в той же транзакции, что и новая выдача.
+		Index(
+			"uq_game_object_controls_active_sheet",
+			"sheet_id",
+			unique=True,
+			postgresql_where=text("status = 'active'"),
+		),
+	)
+
+	id: Mapped[UUID] = mapped_column(
+		PG_UUID(as_uuid=True),
+		primary_key=True,
+		default=uuid4,
+	)
+	game_id: Mapped[UUID] = mapped_column(
+		PG_UUID(as_uuid=True),
+		ForeignKey("games.id", ondelete="CASCADE"),
+		nullable=False,
+		index=True,
+	)
+	sheet_id: Mapped[UUID] = mapped_column(
+		PG_UUID(as_uuid=True),
+		ForeignKey("character_sheets.id", ondelete="CASCADE"),
+		nullable=False,
+		index=True,
+	)
+	granted_by_id: Mapped[UUID] = mapped_column(
+		PG_UUID(as_uuid=True),
+		ForeignKey("users.id", ondelete="CASCADE"),
+		nullable=False,
+		index=True,
+	)
+	controller_id: Mapped[UUID] = mapped_column(
+		PG_UUID(as_uuid=True),
+		ForeignKey("users.id", ondelete="CASCADE"),
+		nullable=False,
+		index=True,
+	)
+	status: Mapped[str] = mapped_column(
+		String(20),
+		nullable=False,
+		server_default="active",
+	)
+	expires_at: Mapped[datetime] = mapped_column(
+		DateTime(timezone=True),
+		nullable=False,
+	)
+	ended_at: Mapped[datetime | None] = mapped_column(
+		DateTime(timezone=True),
+		nullable=True,
+	)
+	created_at: Mapped[datetime] = mapped_column(
+		DateTime(timezone=True),
+		server_default=text("now()"),
+	)
+	updated_at: Mapped[datetime] = mapped_column(
+		DateTime(timezone=True),
+		onupdate=text("now()"),
+		server_default=text("now()"),
+	)
+
+	game: Mapped["Game"] = relationship(
+		"Game",
+		foreign_keys=[game_id],
+		back_populates="object_controls",
+	)
+	granted_by: Mapped["User"] = relationship(
+		"User",
+		foreign_keys=[granted_by_id],
+	)
+	controller: Mapped["User"] = relationship(
+		"User",
+		foreign_keys=[controller_id],
+	)
+
+	def __repr__(self) -> str:
+		return _identity_repr(self, label="GameObjectControl")
 
 class Session(Base):
 	"""Отдельная игровая встреча внутри кампании."""

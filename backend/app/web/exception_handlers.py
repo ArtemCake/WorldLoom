@@ -117,6 +117,7 @@ def game_error_response(error: Exception) -> JSONResponse:
 					game_errors.JoinRequestNotFound,
 					game_errors.MasterTransferNotFound,
 					game_errors.ObjectControlNotFound,
+									game_errors.ProposalNotFound,
 					game_errors.CharacterSheetNotFound,
 					game_errors.GameCleanupJobNotFound,
 			),

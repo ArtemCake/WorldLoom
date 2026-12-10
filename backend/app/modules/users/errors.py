@@ -35,3 +35,20 @@ class LocalPasswordRequired(ProfileError):
 class AccountDeletionConflict(ProfileConflict):
 	code = "account_deletion_conflict"
 	default_message = "Не удалось удалить аккаунт из-за ограничений связанных данных. Изменения отменены."
+
+
+class FriendError(AppError):
+	code = "friend_error"
+	default_message = "Не удалось выполнить действие со списком друзей."
+
+class FriendNotFound(FriendError):
+	code = "friend_not_found"
+	default_message = "Пользователь или заявка не найдены."
+
+class FriendConflict(FriendError):
+	code = "friend_conflict"
+	default_message = "Такая связь уже существует."
+
+class SelfFriendForbidden(FriendError):
+	code = "self_friend_forbidden"
+	default_message = "Нельзя добавить в друзья самого себя."

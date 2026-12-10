@@ -1,0 +1,37 @@
+<!-- frontend/templates/catalog/content-management.html -->
+
+{% extends "base.html" %}
+
+{% block title %}
+Управление контентом — {{ project_name }}
+{% endblock %}
+
+{% block content %}
+<section class="catalog">
+        <header class="catalog__header">
+                <p class="catalog__eyebrow">Контент</p>
+                <h1>Управление контентом</h1>
+                <p class="catalog__intro">Игровые системы, книги правил и справочники контента</p>
+        </header>
+
+        <div class="catalog__grid">
+                <article class="catalog__card">
+                        <h2>Игровые системы</h2>
+                        <p>Карточки систем, владельцы, активность и видимость.</p>
+                        <a href="/game-systems/catalog" class="btn btn-outline-primary" hx-boost="false">Открыть каталог</a>
+                </article>
+
+                <article class="catalog__card">
+                        <h2>Книги правил</h2>
+                        <p>Текстовые книги и версии правил игровых систем.</p>
+                        <a href="/rules/catalog" class="btn btn-outline-primary" hx-boost="false">Открыть правила</a>
+                </article>
+
+                <article class="catalog__card">
+                        <h2>Справочники</h2>
+                        <p>Расы, классы, заклинания, бестиарий и лор.</p>
+                        <a href="/races" class="btn btn-outline-primary" hx-boost="false">Открыть справочники</a>
+                </article>
+        </div>
+</section>
+{% endblock %}

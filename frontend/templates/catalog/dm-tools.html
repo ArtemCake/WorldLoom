@@ -1,0 +1,55 @@
+<!-- frontend/templates/catalog/dm-tools.html -->
+
+{% extends "base.html" %}
+
+{% block title %}
+Инструменты DM — {{ project_name }}
+{% endblock %}
+
+{% block content %}
+<section class="catalog">
+        <header class="catalog__header">
+                <p class="catalog__eyebrow">Мастеру игры</p>
+                <h1>Инструменты DM</h1>
+                <p class="catalog__intro">Быстрый доступ к подготовке игр и наполнению мира</p>
+        </header>
+
+        <div class="catalog__grid">
+                <article class="catalog__card">
+                        <h2>Игры и стол</h2>
+                        <p>Список ваших игр, сессии, участники и приглашения.</p>
+                        <a href="/games" class="btn btn-outline-primary" hx-boost="false">Открыть игры</a>
+                </article>
+
+                <article class="catalog__card">
+                        <h2>Карты</h2>
+                        <p>Сцены, токены и аудио-зоны игровых карт.</p>
+                        <a href="/maps" class="btn btn-outline-primary" hx-boost="false">Открыть карты</a>
+                </article>
+
+                <article class="catalog__card">
+                        <h2>NPC</h2>
+                        <p>Неигровые персонажи, их характеристики и теги.</p>
+                        <a href="/npcs" class="btn btn-outline-primary" hx-boost="false">Открыть NPC</a>
+                </article>
+
+                <article class="catalog__card">
+                        <h2>Бестиарий</h2>
+                        <p>Существа и монстры для встреч и боёв.</p>
+                        <a href="/bestiary" class="btn btn-outline-primary" hx-boost="false">Открыть бестиарий</a>
+                </article>
+
+                <article class="catalog__card">
+                        <h2>Лор</h2>
+                        <p>Места, события и легенды мира.</p>
+                        <a href="/lore" class="btn btn-outline-primary" hx-boost="false">Открыть лор</a>
+                </article>
+
+                <article class="catalog__card">
+                        <h2>Справочники</h2>
+                        <p>Расы, классы, заклинания и остальные данные систем.</p>
+                        <a href="/game-systems/catalog" class="btn btn-outline-primary" hx-boost="false">Открыть системы</a>
+                </article>
+        </div>
+</section>
+{% endblock %}

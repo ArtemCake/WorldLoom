@@ -22,6 +22,7 @@ from backend.app.modules.game_systems.models.game_systems import GameSystem
 from backend.app.modules.game_systems.models.system_versions import GameSystemMechanicVersion
 from backend.app.modules.games import errors
 from backend.app.modules.games.models.lobby import Game, GameJoinRequest, GameObjectControl, Invite, MasterTransfer, Party, Session as GameSession
+from backend.app.modules.games.models.proposals import GameSheetProposal
 from backend.app.modules.games.schemas.lobby import (
      GameCreate,
      GameUpdate,
@@ -815,6 +816,24 @@ async def is_object_controller(
 	return (await session.execute(statement)).scalar_one_or_none() is not None
 
 
+async def _cancel_pending_proposals(session: AsyncSession, game_id: UUID) -> int:
+	"""Отменить неподтверждённые межсессионные предложения игры (ТЗ §6.1).
+
+	Отмена — не решение мастера: `decided_by` остаётся пустым. Заявки на
+	вступление и передача мастерства здесь не трогаются: они переносимые.
+	"""
+	result = await session.execute(
+		update(GameSheetProposal)
+		.where(
+			GameSheetProposal.game_id == game_id,
+			GameSheetProposal.status == "pending",
+		)
+		.values(status="cancelled", decided_at=datetime.now(timezone.utc))
+		.execution_options(synchronize_session=False)
+	)
+	return result.rowcount or 0
+
+
 async def start_session(session: AsyncSession, game_id: UUID, master_id: UUID, data: SessionCreate) -> GameSession:
 	_require_clean_session(session)
 	await _require_master(session, game_id, master_id)
@@ -826,6 +845,9 @@ async def start_session(session: AsyncSession, game_id: UUID, master_id: UUID, d
 	game_session = GameSession(game_id=game_id, is_active=True, **data.model_dump())
 	session.add(game_session)
 	await session.flush()
+	# ТЗ §6.1: неподтверждённые межсессионные предложения отменяются при
+	# начале следующей сессии. Переносимые игровые запросы не затрагиваются.
+	await _cancel_pending_proposals(session, game_id)
 	return game_session
 
 async def list_sessions(session: AsyncSession, game_id: UUID, user_id: UUID) -> list[GameSession]:

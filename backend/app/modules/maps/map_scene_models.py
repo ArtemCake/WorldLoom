@@ -10,7 +10,7 @@
 from __future__ import annotations
 from datetime import datetime
 from uuid import UUID, uuid4
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint, inspect, text
+from sqlalchemy import BigInteger, Boolean, CheckConstraint, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint, inspect, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.infrastructure.database.base import Base
@@ -67,6 +67,11 @@ class GameScene(Base):
 	tokens: Mapped[list["SceneToken"]] = relationship(
 		"SceneToken", back_populates="scene", cascade="all, delete-orphan",
 	)
+	#: Независимая шкала игрового времени этой сцены (ТЗ §6.4, ПР-17).
+	clock: Mapped["SceneClock | None"] = relationship(
+		"SceneClock", back_populates="scene", uselist=False,
+		cascade="all, delete-orphan",
+	)
 
 	def __repr__(self) -> str:
 		state = inspect(self)
@@ -76,6 +81,56 @@ class GameScene(Base):
 			else state.dict.get("id")
 		)
 		return f"<GameScene(id={identifier!r})>"
+
+
+#: Предел шкалы сцены: 100000 суток в секундах — за пределами любой кампании.
+SCENE_CLOCK_MAX_SECONDS = 8_640_000_000
+
+
+class SceneClock(Base):
+	"""Шкала игрового времени одной сцены.
+
+	Время каждой сцены независимо (ТЗ §6.4): сдвиг одной шкалы не касается
+	других сцен той же карты. Вне боя шкала двигается на длительность
+	действий, мастер может выставить любое значение.
+	"""
+
+	__tablename__ = "game_scene_clocks"
+
+	__table_args__ = (
+		CheckConstraint(
+			f"elapsed_seconds >= 0 AND elapsed_seconds <= {SCENE_CLOCK_MAX_SECONDS}",
+			name="ck_game_scene_clocks_elapsed",
+		),
+	)
+
+	scene_id: Mapped[UUID] = mapped_column(
+		PG_UUID(as_uuid=True),
+		ForeignKey("game_scenes.id", ondelete="CASCADE"),
+		primary_key=True,
+	)
+	elapsed_seconds: Mapped[int] = mapped_column(
+		BigInteger, default=0, nullable=False,
+	)
+	#: Длительность какого действия сдвинула шкалу в последний раз.
+	last_reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+	updated_by: Mapped[UUID | None] = mapped_column(
+		PG_UUID(as_uuid=True),
+		ForeignKey("users.id", ondelete="SET NULL"),
+		nullable=True, index=True,
+	)
+	created_at: Mapped[datetime] = mapped_column(
+		DateTime(timezone=True), server_default=text("now()"), nullable=False,
+	)
+	updated_at: Mapped[datetime] = mapped_column(
+		DateTime(timezone=True), server_default=text("now()"),
+		onupdate=text("now()"), nullable=False,
+	)
+
+	scene: Mapped["GameScene"] = relationship("GameScene", back_populates="clock")
+
+	def __repr__(self) -> str:
+		return f"<SceneClock(scene_id={self.scene_id!r})>"
 
 
 class SceneHexVisibility(Base):

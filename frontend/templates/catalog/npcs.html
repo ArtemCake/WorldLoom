@@ -1,0 +1,105 @@
+<!-- frontend/templates/catalog/npcs.html -->
+
+{% extends "base.html" %}
+
+{% block title %}
+NPC — {{ project_name }}
+{% endblock %}
+
+{% block content %}
+<section class="catalog"
+         data-catalog-npcs
+         data-current-user="{{ user.id if user else '' }}">
+
+        <header class="catalog__header">
+                <p class="catalog__eyebrow">Справочник</p>
+                <h1>NPC</h1>
+                <p class="catalog__intro">Неигровые персонажи игровых систем</p>
+        </header>
+
+        <div class="catalog__toolbar">
+                <label class="catalog__field">
+                        <span>Игровая система</span>
+                        <select data-catalog-system aria-label="Игровая система">
+                                <option value="">Загрузка…</option>
+                        </select>
+                </label>
+
+                <label class="catalog__field">
+                        <span>Поиск</span>
+                        <input type="search"
+                               data-catalog-search
+                               placeholder="Имя или описание"
+                               autocomplete="off">
+                </label>
+
+                <div class="catalog__actions">
+                        <button type="button" class="btn btn-primary" data-npc-create hidden>
+                                Добавить NPC
+                        </button>
+                        <button type="button" class="btn btn-outline-primary" data-catalog-reload>
+                                Обновить
+                        </button>
+                </div>
+        </div>
+
+        <p class="catalog__message" data-catalog-message role="status" aria-live="polite">
+                Загрузка…
+        </p>
+
+        <p data-catalog-login hidden>
+                <a href="/login" class="btn btn-primary">Войти в аккаунт</a>
+        </p>
+
+        <form class="catalog__form" data-npc-form hidden>
+                <h2 data-npc-form-title>Новый NPC</h2>
+                <input type="hidden" data-npc-id>
+
+                <label class="catalog__field">
+                        <span>Имя</span>
+                        <input type="text" data-npc-name required maxlength="100" autocomplete="off">
+                </label>
+
+                <label class="catalog__field">
+                        <span>Уровень</span>
+                        <input type="number" data-npc-level min="0" max="999" value="1">
+                </label>
+
+                <label class="catalog__field">
+                        <span>Класс брони</span>
+                        <input type="number" data-npc-armor-class min="0" max="1000" value="10">
+                </label>
+
+                <label class="catalog__field">
+                        <span>Хиты</span>
+                        <input type="number" data-npc-hit-points min="0" max="100000" value="1">
+                </label>
+
+                <label class="catalog__field catalog__field--wide">
+                        <span>Описание</span>
+                        <textarea data-npc-description rows="3"></textarea>
+                </label>
+
+                <label class="catalog__field">
+                        <span>Видимость</span>
+                        <select data-npc-visibility>
+                                <option value="private">Личная</option>
+                                <option value="public">Публичная</option>
+                        </select>
+                </label>
+
+                <div class="catalog__form-actions">
+                        <button type="submit" class="btn btn-primary">Сохранить</button>
+                        <button type="button" class="btn btn-outline-primary" data-npc-cancel>
+                                Отмена
+                        </button>
+                </div>
+        </form>
+
+        <div class="catalog__grid" data-catalog-list></div>
+
+        <noscript>
+                <p>Для загрузки каталога NPC нужен JavaScript.</p>
+        </noscript>
+</section>
+{% endblock %}

@@ -9,7 +9,9 @@ from backend.app.modules.characters.api.api import router as characters_router
 from backend.app.modules.game_systems.api import router as game_systems_router
 from backend.app.modules.games.api import router as games_router
 from backend.app.modules.maps.api import router as maps_router
+from backend.app.modules.media.api import router as media_router
 from backend.app.modules.users.api import router as users_router
+from backend.app.modules.users.friends_api import router as friends_router
 from backend.app.web.pages import router as pages_router
 from backend.app.modules.rules.api import router as rules_router
 from backend.app.modules.rules.pages import router as rules_pages_router
@@ -26,11 +28,13 @@ def install_routes(app: FastAPI) -> None:
 	routers = (
 		auth_router,
 		users_router,
+		friends_router,
 		admin_router,
 		characters_router,
 		game_systems_router,
 		games_router,
 		maps_router,
+		media_router,
 		rules_router,
 		rules_pages_router,
 		worlds_router,

@@ -13,6 +13,7 @@ from __future__ import annotations
 from uuid import UUID
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload
 
@@ -38,7 +39,28 @@ async def validate_party(session: AsyncSession, party_id: UUID, roller_id: UUID,
 	if party["user_id"] != roller_id and not context.is_master:
 		raise errors.GameAccessDenied("Нельзя привязать бросок к другому участнику")
 
+async def _find_by_request(session: AsyncSession, session_id: UUID, roller_id: UUID, request_id: UUID) -> DiceRoll | None:
+	"""Найти уже сохранённый исход по ключу запроса."""
+	statement = (
+		select(DiceRoll)
+		.where(
+			DiceRoll.session_id == session_id,
+			DiceRoll.roller_id == roller_id,
+			DiceRoll.request_id == request_id,
+		)
+		.options(lazyload("*"))
+		.execution_options(populate_existing=True)
+	)
+	return (await session.execute(statement)).scalars().first()
+
 async def roll_dice(session: AsyncSession, session_id: UUID, roller_id: UUID, party_id: UUID | None, data: DiceRollIn) -> DiceRoll:
+	# Повтор доставки с тем же ключом не является новым броском (ТЗ §6.3).
+	if data.request_id is not None:
+		existing = await _find_by_request(session, session_id, roller_id, data.request_id)
+
+		if existing is not None:
+			return existing
+
 	try:
 		expression = DiceExpression.parse(data.formula)
 	except InvalidDiceExpression as error:
@@ -65,9 +87,26 @@ async def roll_dice(session: AsyncSession, session_id: UUID, roller_id: UUID, pa
 		is_gm_hidden=data.is_gm_hidden,
 		context_type=data.context_type,
 		context_target_id=data.context_target_id,
+		request_id=data.request_id,
 	)
 	session.add(dice_roll)
-	await session.flush()
+
+	try:
+		await session.flush()
+	except IntegrityError:
+		# Гонка двух одинаковых доставок: второй получает сохранённый исход.
+		await session.rollback()
+
+		if data.request_id is None:
+			raise
+
+		existing = await _find_by_request(session, session_id, roller_id, data.request_id)
+
+		if existing is None:
+			raise
+
+		return existing
+
 	return dice_roll
 
 async def list_session_rolls(session: AsyncSession, session_id: UUID, viewer_id: UUID, *, limit: int = 100, offset: int = 0) -> list[DiceRoll]:

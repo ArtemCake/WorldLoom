@@ -7,6 +7,10 @@ import { initCookieBanner } from '../features/legal/cookie-banner.js';
 import { initDeleteAccountModal } from '../features/users/delete-account.js';
 import { initProfile } from '../features/users/profile.js';
 import { initGlobalUI } from '../shared/ui/ui.js';
+import { initCatalogFriends } from '../features/catalog/friends-page.js';
+import { initCatalogLore } from '../features/catalog/lore-page.js';
+import { initCatalogNpcs } from '../features/catalog/npcs-page.js';
+import { initCatalogReference } from '../features/catalog/reference-page.js';
 import { initGameSystemsCatalog } from '../features/game-systems/pages/catalog-page.js';
 import { initGameSystemEditor } from '../features/game-systems/pages/editor-page.js';
 import { initRulesCatalog } from '../features/rules/catalog/catalog-page.js';
@@ -28,6 +32,10 @@ export function initPage() {
     initGameSystemsCatalog();
     initRulesCatalog();
     initGameSystemEditor();
+    initCatalogReference();
+    initCatalogNpcs();
+    initCatalogLore();
+    initCatalogFriends();
 }
 
 export function setupPageLifecycle() {

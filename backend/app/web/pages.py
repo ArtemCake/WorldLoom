@@ -8,6 +8,7 @@ from fastapi_csrf_protect import CsrfProtect
 from starlette.responses import HTMLResponse
 from backend.app.modules.auth.dependencies import get_optional_user
 from backend.app.modules.auth.pages import router as auth_pages_router
+from backend.app.modules.catalog.pages import router as catalog_pages_router
 from backend.app.modules.games.pages import router as games_pages_router
 from backend.app.modules.legal.pages import router as legal_pages_router
 from backend.app.modules.maps.pages import router as maps_pages_router
@@ -32,3 +33,4 @@ router.include_router(games_pages_router)
 router.include_router(maps_pages_router)
 router.include_router(legal_pages_router)
 router.include_router(game_systems_pages_router)
+router.include_router(catalog_pages_router)

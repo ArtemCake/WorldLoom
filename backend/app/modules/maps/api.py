@@ -17,6 +17,9 @@ from backend.app.modules.maps.schemas import FogOfWarRecalcIn, FogOfWarRecalcOut
 from backend.app.modules.maps.schemas import MapGameTargetIn, MapGridSettings, MapLayerRead, MapPreviewIn, MapRead, MapUpdate, MapVisibilitySettings
 from backend.app.modules.maps.schemas import AudioZoneCreate, AudioZoneRead, AudioZoneUpdate
 from backend.app.modules.maps.scene_schemas import (
+    SceneClockAdvance,
+    SceneClockRead,
+    SceneClockSet,
     SceneCreate,
     SceneHexVisibilityRead,
     SceneHexVisibilityUpdate,
@@ -30,6 +33,7 @@ from backend.app.modules.maps.services import map_image_service as images
 from backend.app.modules.maps.services import map_management_service as management
 from backend.app.modules.maps.services import map_preview_service as previews
 from backend.app.modules.maps.services import audio_zone_service as audio_zones
+from backend.app.modules.maps.services import scene_clock_service as scene_clock
 from backend.app.modules.maps.services import scene_service as scenes
 from backend.app.modules.users.models.user import User
 from backend.app.web.csrf import enforce_csrf
@@ -390,3 +394,41 @@ async def delete_scene_token(map_id: UUID, scene_id: UUID, token_id: UUID, actor
 		session: OperationSession) -> Response:
 	await scenes.delete_scene_token(session, token_id, scene_id, actor_id, map_id)
 	return Response(status_code=204)
+
+
+# --------------------------------------------------------------------------- #
+#  Шкала времени сцены (ТЗ §6.4)
+# --------------------------------------------------------------------------- #
+
+@router.get("/{map_id}/scenes/{scene_id}/clock", response_model=SceneClockRead,
+	operation_id="getSceneClock")
+async def get_scene_clock(map_id: UUID, scene_id: UUID, actor_id: ActorId,
+		session: OperationSession) -> SceneClockRead:
+	clock = await scene_clock.read_scene_clock(session, scene_id, actor_id, map_id)
+
+	if clock is None:
+		return SceneClockRead(
+			scene_id=scene_id,
+			elapsed_seconds=0,
+			last_reason=None,
+			updated_by=None,
+			updated_at=None,
+		)
+
+	return SceneClockRead.model_validate(clock)
+
+
+@router.post("/{map_id}/scenes/{scene_id}/clock/advance", response_model=SceneClockRead,
+	operation_id="advanceSceneClock", dependencies=WRITE_DEPENDENCIES)
+async def advance_scene_clock(map_id: UUID, scene_id: UUID, data: SceneClockAdvance,
+		actor_id: ActorId, session: OperationSession) -> SceneClockRead:
+	clock = await scene_clock.advance_scene_clock(session, scene_id, actor_id, data, map_id)
+	return SceneClockRead.model_validate(clock)
+
+
+@router.put("/{map_id}/scenes/{scene_id}/clock", response_model=SceneClockRead,
+	operation_id="setSceneClock", dependencies=WRITE_DEPENDENCIES)
+async def set_scene_clock(map_id: UUID, scene_id: UUID, data: SceneClockSet,
+		actor_id: ActorId, session: OperationSession) -> SceneClockRead:
+	clock = await scene_clock.set_scene_clock(session, scene_id, actor_id, data, map_id)
+	return SceneClockRead.model_validate(clock)

@@ -44,6 +44,9 @@ class MasterTransferNotFound(GameOperationError):
 class ObjectControlNotFound(GameOperationError):
 	"""Выдача временного управления не найдена."""
 
+class ProposalNotFound(GameOperationError):
+	"""Набор изменений листа не найден."""
+
 class CharacterSheetNotFound(GameOperationError):
 	"""Лист персонажа этой игры не найден."""
 

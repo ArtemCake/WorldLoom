@@ -135,6 +135,12 @@ class WebAppSettings(BaseSettings):
 		gt=0,
 	)
 
+	# Общее медиа-хранилище: загруженные изображения-ассеты.
+	MEDIA_MAX_BYTES: int = Field(
+		default=20 * 1024 * 1024,
+		gt=0,
+	)
+
 	@model_validator(mode="after")
 	def configure_secure_cookies(self) -> Self:
 		"""Определить защиту cookie по загруженной конфигурации."""

@@ -112,3 +112,42 @@ class SceneTokenRead(BaseModel):
 	vision_radius_cells: int
 	created_at: datetime
 	updated_at: datetime
+
+
+#: Один шаг продвижения шкалы — не больше игровых суток.
+SCENE_CLOCK_MAX_ADVANCE_SECONDS = 86_400
+SCENE_CLOCK_MAX_SECONDS = 8_640_000_000
+
+
+class SceneClockRead(BaseModel):
+	"""Снимок шкалы времени сцены.
+
+	``elapsed_seconds`` есть всегда: у сцены без записи шкалы время равно нулю,
+	поэтому GET не создаёт строк.
+	"""
+
+	model_config = ConfigDict(from_attributes=True)
+
+	scene_id: UUID
+	elapsed_seconds: int
+	last_reason: str | None
+	updated_by: UUID | None
+	updated_at: datetime | None
+
+
+class SceneClockAdvance(BaseModel):
+	"""Сдвиг шкалы на длительность действия (ТЗ §6.4, вне боя)."""
+
+	model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+	seconds: int = Field(gt=0, le=SCENE_CLOCK_MAX_ADVANCE_SECONDS)
+	reason: str | None = Field(default=None, max_length=200)
+
+
+class SceneClockSet(BaseModel):
+	"""Ручная коррекция шкалы мастером: абсолютное значение."""
+
+	model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+	elapsed_seconds: int = Field(ge=0, le=SCENE_CLOCK_MAX_SECONDS)
+	reason: str | None = Field(default=None, max_length=200)

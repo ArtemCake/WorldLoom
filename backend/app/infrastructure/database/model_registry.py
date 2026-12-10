@@ -111,9 +111,17 @@ _MODEL_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 		),
 	),
 	(
-		"backend.app.modules.games.models.communication",
-		("Chat", "Message"),
-	),
+                "backend.app.modules.games.models.communication",
+                ("Chat", "Message"),
+        ),
+        (
+                "backend.app.modules.games.models.proposals",
+                ("GameSheetProposal", "GameSheetProposalItem"),
+        ),
+        (
+                "backend.app.modules.games.models.combat",
+                ("CombatReactionWindow",),
+        ),
 
 	# Миры — лор и материалы окружения, независимые от игры.
 	(
@@ -135,12 +143,13 @@ _MODEL_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 	),
 	(
 		"backend.app.modules.maps.map_scene_models",
-		(
-			"GameScene",
-			"SceneHexVisibility",
-			"SceneToken",
-		),
-	),
+            (
+                    "GameScene",
+                    "SceneHexVisibility",
+                    "SceneToken",
+                    "SceneClock",
+            ),
+    ),
 	(
 		"backend.app.modules.characters.models",
 		(

@@ -718,6 +718,12 @@ class InitiativeTracker(Base):
 	"""Состояние очереди ходов одной игровой встречи."""
 
 	__tablename__ = "initiative_tracker"
+	__table_args__ = (
+		CheckConstraint(
+			"order_mode IN ('sequential', 'grouped', 'simultaneous')",
+			name="ck_initiative_tracker_order_mode",
+		),
+	)
 
 	session_id: Mapped[UUID] = mapped_column(
 		PG_UUID(as_uuid=True),
@@ -728,6 +734,15 @@ class InitiativeTracker(Base):
 		JSONB,
 		nullable=False,
 		server_default="[]",
+	)
+	#: Тип боевого порядка (ТЗ §6.4): последовательные ходы, групповые фазы
+	#: или одновременные заявки. В групповом режиме участники одной группы
+	#: действуют в одном окне, в одновременном — все участники раунда.
+	order_mode: Mapped[str] = mapped_column(
+		String(20),
+		default="sequential",
+		nullable=False,
+		server_default="sequential",
 	)
 	current_index: Mapped[int] = mapped_column(
 		Integer,
@@ -767,14 +782,36 @@ class InitiativeTracker(Base):
 		)
 
 class DiceRoll(Base):
-	"""Сохранённый результат броска кубиков."""
+	"""Сохранённый результат броска кубиков.
+
+	ТЗ §6.3: «Повтор доставки не является новым действием или перебросом».
+	Ключ запроса делает повторный вызов с тем же ключом возвратом исхода,
+	а не вторым броском.
+	"""
 
 	__tablename__ = "dice_rolls"
+	__table_args__ = (
+		# Один результат на ключ запроса в пределах сессии и автора.
+		# NULL-ключ не участвует: обычные броски остаются без ограничений.
+		Index(
+			"uq_dice_rolls_request",
+			"session_id",
+			"roller_id",
+			"request_id",
+			unique=True,
+			postgresql_where=text("request_id IS NOT NULL"),
+		),
+	)
 
 	id: Mapped[UUID] = mapped_column(
 		PG_UUID(as_uuid=True),
 		primary_key=True,
 		default=uuid4,
+	)
+	request_id: Mapped[UUID | None] = mapped_column(
+		PG_UUID(as_uuid=True),
+		nullable=True,
+		index=True,
 	)
 	session_id: Mapped[UUID | None] = mapped_column(
 		PG_UUID(as_uuid=True),

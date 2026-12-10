@@ -68,9 +68,8 @@ async def list_npcs(
 	offset: int = Query(default=0, ge=0),
 ) -> list[NPCRead]:
 	response.headers["Cache-Control"] = "no-store"
-	await get_system_or_404(session, system_id)
-
 	async with catalog_operation(session):
+		await get_system_or_404(session, system_id)
 		npcs = await list_npcs_for_system(session, system_id, current_user.id, limit=limit, offset=offset)
 		return [build_npc_read(npc, current_user.id) for npc in npcs]
 
@@ -84,9 +83,8 @@ async def get_npc_endpoint(
 	current_user: CurrentUser,
 ) -> NPCRead:
 	response.headers["Cache-Control"] = "no-store"
-	await get_system_or_404(session, system_id)
-
 	async with catalog_operation(session):
+		await get_system_or_404(session, system_id)
 		npc = await get_npc(session, npc_id, system_id, current_user.id)
 		return build_npc_read(npc, current_user.id)
 
@@ -101,9 +99,8 @@ async def create_npc_endpoint(
 	current_user: CurrentUser,
 ) -> NPCRead:
 	response.headers["Cache-Control"] = "no-store"
-	await get_system_or_404(session, system_id)
-
 	async with catalog_operation(session, write=True):
+		await get_system_or_404(session, system_id)
 		npc = await create_npc(session, system_id, current_user.id, data)
 		return build_npc_read(npc, current_user.id)
 
@@ -119,9 +116,8 @@ async def update_npc_endpoint(
 	current_user: CurrentUser,
 ) -> NPCRead:
 	response.headers["Cache-Control"] = "no-store"
-	await get_system_or_404(session, system_id)
-
 	async with catalog_operation(session, write=True):
+		await get_system_or_404(session, system_id)
 		npc = await update_npc(session, npc_id, system_id, current_user.id, data)
 		return build_npc_read(npc, current_user.id)
 
@@ -136,11 +132,10 @@ async def delete_npc_endpoint(
 	current_user: CurrentUser,
 ) -> Response:
 	response.headers["Cache-Control"] = "no-store"
-	await get_system_or_404(session, system_id)
-
 	async with catalog_operation(session, write=True):
+		await get_system_or_404(session, system_id)
 		await delete_npc(session, npc_id, system_id, current_user.id)
-	return Response(status_code=204)
+	return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 # --------------------------------------------------------------------------- #
@@ -155,9 +150,8 @@ async def list_npc_tags(
 	current_user: CurrentUser,
 ) -> list[NPCTagRead]:
 	response.headers["Cache-Control"] = "no-store"
-	await get_system_or_404(session, system_id)
-
 	async with catalog_operation(session):
+		await get_system_or_404(session, system_id)
 		tags = await list_npc_tags_for_system(session, system_id, current_user.id)
 		return [NPCTagRead.model_validate(tag) for tag in tags]
 
@@ -171,9 +165,8 @@ async def get_npc_tag_endpoint(
 	current_user: CurrentUser,
 ) -> NPCTagRead:
 	response.headers["Cache-Control"] = "no-store"
-	await get_system_or_404(session, system_id)
-
 	async with catalog_operation(session):
+		await get_system_or_404(session, system_id)
 		tag = await get_npc_tag(session, tag_id, system_id, current_user.id)
 		return NPCTagRead.model_validate(tag)
 
@@ -188,9 +181,8 @@ async def create_npc_tag_endpoint(
 	current_user: CurrentUser,
 ) -> NPCTagRead:
 	response.headers["Cache-Control"] = "no-store"
-	await get_system_or_404(session, system_id)
-
 	async with catalog_operation(session, write=True):
+		await get_system_or_404(session, system_id)
 		tag = await create_npc_tag(session, system_id, current_user.id, data)
 		return NPCTagRead.model_validate(tag)
 
@@ -206,9 +198,8 @@ async def update_npc_tag_endpoint(
 	current_user: CurrentUser,
 ) -> NPCTagRead:
 	response.headers["Cache-Control"] = "no-store"
-	await get_system_or_404(session, system_id)
-
 	async with catalog_operation(session, write=True):
+		await get_system_or_404(session, system_id)
 		tag = await update_npc_tag(session, tag_id, system_id, current_user.id, data)
 		return NPCTagRead.model_validate(tag)
 
@@ -223,11 +214,10 @@ async def delete_npc_tag_endpoint(
 	current_user: CurrentUser,
 ) -> Response:
 	response.headers["Cache-Control"] = "no-store"
-	await get_system_or_404(session, system_id)
-
 	async with catalog_operation(session, write=True):
+		await get_system_or_404(session, system_id)
 		await delete_npc_tag(session, tag_id, system_id, current_user.id)
-	return Response(status_code=204)
+	return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 # --------------------------------------------------------------------------- #

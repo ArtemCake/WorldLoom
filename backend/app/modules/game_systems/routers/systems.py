@@ -9,6 +9,7 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 from uuid import UUID
 from fastapi import (APIRouter, Depends, HTTPException, Response)
+from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.infrastructure.database.session import (get_async_session)
@@ -391,6 +392,30 @@ async def copy_game_system(system_id: UUID, data: GameSystemCopyWrite, response:
 
 	async with _reproduce_operation(session):
 		return await copy_service.copy_system(session, system_id, current_user, name=data.name, slug=data.slug)
+
+@router.get("/items/{system_id}/export", operation_id="exportGameSystem")
+async def export_game_system(system_id: UUID, session: SessionDependency,
+        current_user: CurrentUser) -> JSONResponse:
+	"""Экспортировать игровую систему в структурированный пакет (право ``export``).
+
+	Пакет содержит карточку системы, последние публикации, текущий комплект
+	и собранный документ. Формат: ``worldloom.game_system`` v1.
+	Пакет не раскрывает закрытое: экспорт доступен только владельцу,
+	редактору и администратору контента.
+	"""
+	from backend.app.modules.game_systems.services import export_service
+
+	async with _read_operation(session):
+		package = await export_service.export_system(session, system_id, current_user)
+
+	filename = f"{package['system']['slug'] or 'game-system'}-export.json"
+	return JSONResponse(
+		package,
+		headers={
+			"Content-Disposition": f'attachment; filename="{filename}"',
+			"Cache-Control": "no-store",
+		},
+	)
 
 
 @router.post("/items/{system_id}/derive", response_model=GameSystemCopyRead, status_code=201,

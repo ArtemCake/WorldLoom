@@ -25,7 +25,6 @@ class RoutePoint(BaseModel):
 class NpcBehaviourCreate(BaseModel):
 	model_config = ConfigDict(extra="forbid")
 
-	npc_id: UUID
 	scene_id: UUID | None = None
 	mode: NpcMode = "manual"
 	profile: NpcProfile = "idle"

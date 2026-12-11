@@ -122,6 +122,10 @@ _MODEL_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
                 "backend.app.modules.games.models.combat",
                 ("CombatReactionWindow",),
         ),
+        (
+                "backend.app.modules.games.models.npc_behaviour",
+                ("GameNpcBehaviour",),
+        ),
 
 	# Миры — лор и материалы окружения, независимые от игры.
 	(

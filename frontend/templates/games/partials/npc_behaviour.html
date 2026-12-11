@@ -1,0 +1,133 @@
+<!-- frontend/templates/games/partials/npc_behaviour.html -->
+
+<section class="npc-behaviour" data-npc-behaviour data-game-id="{{ game.id }}"
+         aria-busy="false" aria-labelledby="npc-behaviour-title">
+	<header class="npc-behaviour__header">
+		<h2 id="npc-behaviour-title">Поведение НПС</h2>
+		
+		<button type="button" class="btn btn-outline-primary" data-npc-behaviour-refresh>
+			Обновить список
+		</button>
+	</header>
+	
+	<p data-npc-behaviour-message role="status" aria-live="polite"></p>
+	
+	<p class="npc-behaviour__hint">
+		Автоматика НПС считает восприятие только от его собственного токена и его радиуса.
+		Чужие радиусы обзора и полное состояние игры через неё не читаются.
+		Шаг автоматики не двигает фишки: перемещение применяет мастер по решению.
+	</p>
+	
+	<form data-npc-behaviour-form hx-boost="false">
+		<fieldset>
+			<legend>Настройка поведения</legend>
+			
+			<p>
+				<label for="npc-behaviour-map">Карта</label>
+				<select id="npc-behaviour-map" data-npc-behaviour-map></select>
+			</p>
+			
+			<p>
+				<label for="npc-behaviour-scene">Сцена</label>
+				<select id="npc-behaviour-scene" data-npc-behaviour-scene></select>
+			</p>
+			
+			<p>
+				<label for="npc-behaviour-npc">НПС на сцене</label>
+				<select id="npc-behaviour-npc" data-npc-behaviour-npc></select>
+			</p>
+			
+			<p>
+				<label for="npc-behaviour-mode">Режим</label>
+				<select id="npc-behaviour-mode" name="mode" required>
+					<option value="manual">Ручной</option>
+					<option value="automatic">Автоматический</option>
+				</select>
+			</p>
+			
+			<p>
+				<label for="npc-behaviour-profile">Профиль</label>
+				<select id="npc-behaviour-profile" name="profile" required>
+					<option value="idle">Без действия</option>
+					<option value="guard">Охрана позиции</option>
+					<option value="patrol">Патрулирование</option>
+					<option value="follow">Следование за целью</option>
+				</select>
+			</p>
+			
+			<p>
+				<label for="npc-behaviour-radius">Радиус восприятия, гексы</label>
+				<input id="npc-behaviour-radius" name="perception_radius" type="number"
+				       min="0" max="60" step="1" value="6" required>
+			</p>
+			
+			<p>
+				<label for="npc-behaviour-route">Маршрут патрулирования</label>
+				<textarea id="npc-behaviour-route" name="route" rows="2"
+				          placeholder="1,2; 3,4"></textarea>
+			</p>
+			
+			<p>
+				<label for="npc-behaviour-target">Цель</label>
+				<select id="npc-behaviour-target" name="target_token_id"></select>
+			</p>
+			
+			<p>
+				<label for="npc-behaviour-clear-target">
+					<input id="npc-behaviour-clear-target" type="checkbox" name="clear_target"
+					       data-npc-behaviour-clear>
+					Снять цель при сохранении
+				</label>
+			</p>
+			
+			<div class="npc-behaviour__actions">
+				<button type="submit" class="btn btn-primary" data-npc-behaviour-save>
+					Сохранить настройку
+				</button>
+				<button type="button" class="btn btn-outline-primary" data-npc-behaviour-step>
+					Шаг автоматики
+				</button>
+				<button type="button" class="btn btn-outline-primary" data-npc-behaviour-perception>
+					Что видит НПС
+				</button>
+				<button type="button" class="btn btn-danger" data-npc-behaviour-delete>
+					Удалить настройку
+				</button>
+			</div>
+		</fieldset>
+	</form>
+	
+	<section class="npc-behaviour__result" aria-labelledby="npc-behaviour-result-title">
+		<h3 id="npc-behaviour-result-title">Результат</h3>
+		<p data-npc-behaviour-result role="status" aria-live="polite"></p>
+	</section>
+	
+	<section aria-labelledby="npc-behaviour-list-title">
+		<h3 id="npc-behaviour-list-title">Настроенные поведения</h3>
+		<p data-npc-behaviour-empty hidden>Настроек поведения пока нет.</p>
+		
+		<div style="max-width: 100%; overflow-x: auto;">
+			<table data-npc-behaviour-table hidden>
+				<caption>Поведение НПС, настроенное для этой игры</caption>
+				
+				<thead>
+				<tr>
+					<th scope="col">НПС</th>
+					<th scope="col">Режим</th>
+					<th scope="col">Профиль</th>
+					<th scope="col">Состояние</th>
+					<th scope="col">Радиус, гексы</th>
+					<th scope="col">Маршрут</th>
+					<th scope="col">Действия</th>
+				</tr>
+				</thead>
+				
+				<tbody data-npc-behaviour-body></tbody>
+			</table>
+		</div>
+	</section>
+	
+	<noscript>
+		<p>Для настройки поведения НПС необходим JavaScript.</p>
+	</noscript>
+</section>

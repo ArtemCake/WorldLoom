@@ -61,5 +61,22 @@ export const npcBehaviourApi = Object.freeze({
 
     stepBehaviour(gameId, npcId) {
         return requestGameJson(behaviourPath(gameId, npcId, '/step'), { method: 'POST' });
+    },
+
+    listKnowledge(gameId, npcId) {
+        return requestGameJson(behaviourPath(gameId, npcId, '/knowledge'));
+    },
+
+    addKnowledge(gameId, npcId, payload) {
+        return requestGameJson(behaviourPath(gameId, npcId, '/knowledge'), {
+            method: 'POST', body: payload
+        });
+    },
+
+    deleteKnowledge(gameId, npcId, knowledgeId) {
+        return requestGameJson(
+            behaviourPath(gameId, npcId, `/knowledge/${encodeId(knowledgeId, 'знание')}`),
+            { method: 'DELETE' }
+        );
     }
 });

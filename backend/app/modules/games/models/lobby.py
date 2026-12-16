@@ -723,6 +723,11 @@ class InitiativeTracker(Base):
 			"order_mode IN ('sequential', 'grouped', 'simultaneous')",
 			name="ck_initiative_tracker_order_mode",
 		),
+		CheckConstraint(
+			"round_duration_seconds IS NULL "
+			"OR (round_duration_seconds > 0 AND round_duration_seconds <= 86400)",
+			name="ck_initiative_tracker_round_duration",
+		),
 	)
 
 	session_id: Mapped[UUID] = mapped_column(
@@ -753,6 +758,13 @@ class InitiativeTracker(Base):
 		Integer,
 		default=1,
 		nullable=False,
+	)
+	#: Длительность раунда в секундах игрового времени (ТЗ §6.4): задаётся
+	#: правилами этой игры, а не одной константой для всех, и мастер может
+	#: скорректировать срок вручную. `None` — длительность не задана.
+	round_duration_seconds: Mapped[int | None] = mapped_column(
+		Integer,
+		nullable=True,
 	)
 	is_active: Mapped[bool] = mapped_column(
 		Boolean,

@@ -2,10 +2,12 @@
 
 """Хранение и ручное переключение очереди без правил конкретной системы.
 
-Переданный порядок сохраняется как есть.
-Тип порядка (ТЗ §6.4) определяет, как продвигается ход: последовательно по
-участникам, групповыми фазами или одним одновременным окном на раунд.
-Неоткрытое окно реакции приостанавливает продвижение до решения мастера.
+Порядок задаёт мастер либо его рассчитывает сервер по инициативе участников
+(ТЗ §6.4): при расчёте очередь упорядочивается по убыванию, а не берётся в
+том виде, в каком её перечислил клиент. Тип порядка (ТЗ §6.4) определяет, как
+продвигается ход: последовательно по участникам, групповыми фазами или одним
+одновременным окном на раунд. Неоткрытое окно реакции приостанавливает
+продвижение до решения мастера.
 Выполняет flush, но не commit и не rollback.
 """
 
@@ -17,12 +19,23 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload
+from backend.app.modules.characters.models import CharacterSheet
+from backend.app.modules.characters.services import effect_service
 from backend.app.modules.games import errors
 from backend.app.modules.games.models.combat import ORDER_MODES
 from backend.app.modules.games.models.lobby import InitiativeTracker
+from backend.app.modules.games.schemas.combat import ORDER_SORTS
 from backend.app.modules.games.schemas.game_state import DB_INT_MAX, TurnOrderCreate
 from backend.app.modules.games.services import game_state_access as access
 from backend.app.modules.games.services import reaction_service
+
+# Код события «конец раунда»: им помечается снятие по end_events в журнале.
+ROUND_END_EVENT = "round_end"
+
+# Границы конкретного хода (ТЗ §6.4): эффекты с этими кодами в end_events
+# снимаются, а длительность в ходах двигается только у участника хода.
+TURN_START_EVENT = "turn_start"
+TURN_END_EVENT = "turn_end"
 
 
 async def _get_tracker(session: AsyncSession, session_id: UUID, *, lock: bool = False) -> InitiativeTracker | None:
@@ -64,9 +77,32 @@ def _validate_tracker(tracker: InitiativeTracker) -> list[dict]:
 
 	return order
 
+def _sheet_id_of(item: dict) -> UUID | None:
+	"""Игровой лист участника боя: по нему событие раунда двигает эффекты.
+
+	Ключ необязателен: НПС и прочие участники не имеют листа. Переданный не
+	UUID ключ отклоняется, иначе очередь хранила бы значение, по которому
+	эффекты потом не находятся.
+	"""
+	value = item.get("character_sheet_id")
+
+	if value is None:
+		return None
+
+	if not isinstance(value, str):
+		raise errors.InvalidGameInput("Идентификатор листа участника должен быть строкой UUID")
+
+	try:
+		return UUID(value)
+	except ValueError as error:
+		raise errors.InvalidGameInput("Идентификатор листа участника должен быть UUID") from error
+
 def _validate_entries(entries: list[dict], order_mode: str) -> list[dict]:
 	if order_mode not in ORDER_MODES:
 		raise errors.InvalidGameInput("Неизвестный тип боевого порядка")
+
+	for item in entries:
+		_sheet_id_of(item)
 
 	if order_mode != "grouped":
 		return entries
@@ -92,9 +128,73 @@ def _validate_entries(entries: list[dict], order_mode: str) -> list[dict]:
 
 	return entries
 
+def _initiative_value(item: dict) -> int | float | None:
+	"""Инициатива участника: только конечное число, иначе значения нет."""
+	value = item.get("initiative")
+
+	if type(value) not in (int, float):
+		return None
+
+	if isinstance(value, float) and not isfinite(value):
+		return None
+
+	return value
+
+def _initiative_rank(item: dict) -> tuple[int, float]:
+	"""Ключ расчёта: больше инициатива — раньше ход, без неё — в конец фазы."""
+	value = _initiative_value(item)
+	return (0, -float(value)) if value is not None else (1, 0.0)
+
+def sort_by_initiative(entries: list[dict], order_mode: str) -> list[dict]:
+	"""Расчёт порядка сервером: по убыванию инициативы (ТЗ §6.4).
+
+	Сортировка устойчива: при равной инициативе сохраняется перечисленный
+	мастером порядок, поэтому расчёт воспроизводим. Участники без инициативы
+	идут в конец. В групповом порядке фазы остаются блоками, а расчёт идёт
+	внутри каждой фазы: менять местами фазы сервер не вправе.
+	"""
+	if order_mode != "grouped":
+		return sorted(entries, key=_initiative_rank)
+
+	result: list[dict] = []
+	block: list[dict] = []
+	block_group: str | None = None
+
+	for item in entries:
+		group = _group_of(item)
+
+		if block and group != block_group:
+			result.extend(sorted(block, key=_initiative_rank))
+			block = []
+
+		block_group = group
+		block.append(item)
+
+	if block:
+		result.extend(sorted(block, key=_initiative_rank))
+
+	return result
+
 def _group_of(item: dict) -> str | None:
 	group = item.get("group")
 	return group if isinstance(group, str) else None
+
+def _group_entries(order: list[dict], group: str | None) -> list[dict]:
+	"""Участники одной фазы: группа идёт в очереди одним блоком."""
+	if group is None:
+		return []
+
+	return [item for item in order if _group_of(item) == group]
+
+def _first_turn_entries(order: list[dict], order_mode: str) -> list[dict]:
+	"""Кто начинает бой: у одновременных заявок отдельных ходов нет."""
+	if not order or order_mode == "simultaneous":
+		return []
+
+	if order_mode == "grouped":
+		return _group_entries(order, _group_of(order[0]))
+
+	return [order[0]]
 
 async def _require_no_pending_reaction(session: AsyncSession, session_id: UUID) -> None:
 	window = await reaction_service.pending_window(session, session_id)
@@ -106,19 +206,19 @@ async def _require_no_pending_reaction(session: AsyncSession, session_id: UUID) 
 
 def _public_entry(item: dict) -> dict:
 	name = item.get("name")
-	initiative = item.get("initiative")
 
 	if not isinstance(name, str):
 		name = None
 
-	if type(initiative) not in (int, float):
-		initiative = None
-	elif isinstance(initiative, float) and not isfinite(initiative):
-		initiative = None
+	return {"name": name, "initiative": _initiative_value(item)}
 
-	return {"name": name, "initiative": initiative}
+async def get_combat_state(session: AsyncSession, session_id: UUID, user_id: UUID) -> dict | None:
+	"""Вернуть состояние очереди для клиента.
 
-async def get_combat_state(session: AsyncSession, session_id: UUID, viewer_id: UUID) -> dict:
+	Отсутствующая или завершённая очередь даёт `None` — клиент не показывает
+	панель инициативы, а не получает пустую таблицу.
+	"""
+	viewer_id = user_id
 	context = await access.get_session_context(session, session_id, viewer_id)
 	tracker = await _get_tracker(session, session_id)
 
@@ -131,6 +231,7 @@ async def get_combat_state(session: AsyncSession, session_id: UUID, viewer_id: U
 			"turn_order": [],
 			"current_index": None,
 			"round_number": None,
+			"round_duration_seconds": None,
 			"pending_reaction": None,
 		}
 
@@ -144,6 +245,7 @@ async def get_combat_state(session: AsyncSession, session_id: UUID, viewer_id: U
 		"turn_order": [_public_entry(item) for item in order],
 		"current_index": tracker.current_index if order else None,
 		"round_number": tracker.round_number,
+		"round_duration_seconds": tracker.round_duration_seconds,
 		"pending_reaction": (
 			{
 				"id": pending.id,
@@ -155,9 +257,67 @@ async def get_combat_state(session: AsyncSession, session_id: UUID, viewer_id: U
 		),
 	}
 
+async def _sheets_of(session: AsyncSession, entries: list[dict]) -> list[CharacterSheet]:
+	"""Игровые листы перечисленных участников без повторов.
+
+	Ключ `character_sheet_id` необязателен: НПС и прочие участники листа не
+	имеют. Один лист в группе не тикает дважды.
+	"""
+	sheet_ids = {
+		sheet_id
+		for sheet_id in (_sheet_id_of(item) for item in entries)
+		if sheet_id is not None
+	}
+
+	if not sheet_ids:
+		return []
+
+	return list(
+		(
+			await session.execute(
+				select(CharacterSheet).where(CharacterSheet.id.in_(sheet_ids)).options(lazyload("*"))
+			)
+		).scalars().all()
+	)
+
+async def _tick_round_effects(session: AsyncSession, order: list[dict],
+		round_seconds: int | None = None) -> None:
+	"""Событие раунда: сдвинуть длительность эффектов участников очереди.
+
+	Тик ограничен участниками этого боя и их игровыми листами: чужие листы и
+	прочие цели эффекта не затрагиваются. Пропавший лист пропускается: бой не
+	вправе снимать эффект цели, которая удалена. Если у раунда задана
+	длительность, время идёт и по игровым часам: длительность в секундах,
+	минутах и часах двигает счётчик игрового времени (ТЗ §6.4).
+	"""
+	for sheet in await _sheets_of(session, order):
+		await effect_service.tick_rounds(session, sheet, event_code=ROUND_END_EVENT)
+
+		if round_seconds:
+			await effect_service.tick_game_time(session, sheet, round_seconds)
+
+async def _tick_turn_effects(session: AsyncSession, entries: list[dict], event_code: str) -> None:
+	"""Граница хода: сдвинуть длительность эффектов участника (ТЗ §6.4).
+
+	Событие касается только тех, чей ход начинается или заканчивается: чужой
+	лист и эффект другого участника боя не затрагиваются.
+	"""
+	for sheet in await _sheets_of(session, entries):
+		await effect_service.tick_turns(session, sheet, event_code=event_code)
+
 async def start_combat(session: AsyncSession, session_id: UUID, master_id: UUID, combatants: list[dict],
-		order_mode: str = "sequential") -> InitiativeTracker:
+		order_mode: str = "sequential", round_duration_seconds: int | None = None,
+		order_sort: str = "manual") -> InitiativeTracker:
+	"""Начать бой: порядок берётся от мастера или рассчитывается по инициативе.
+
+	По ТЗ §6.4 порядок определяет система с вмешательством мастера: ``manual``
+	сохраняет перечисление мастера как есть, ``initiative`` упорядочивает
+	участников сервер.
+	"""
 	await access.get_session_context(session, session_id, master_id, write=True, master_only=True, require_active=True)
+
+	if order_sort not in ORDER_SORTS:
+		raise errors.InvalidGameInput("Неизвестный способ расчёта порядка ходов")
 
 	try:
 		prepared = TurnOrderCreate(entries=combatants)
@@ -165,6 +325,9 @@ async def start_combat(session: AsyncSession, session_id: UUID, master_id: UUID,
 		raise errors.InvalidGameInput("Передайте непустую очередь из JSON-объектов допустимого размера") from error
 
 	entries = _validate_entries([deepcopy(item) for item in prepared.entries], order_mode)
+
+	if order_sort == "initiative":
+		entries = sort_by_initiative(entries, order_mode)
 
 	if await _get_tracker(session, session_id, lock=True) is not None:
 		raise errors.GameStateConflict("Для этой сессии уже сохранена очередь ходов")
@@ -175,10 +338,15 @@ async def start_combat(session: AsyncSession, session_id: UUID, master_id: UUID,
 		order_mode=order_mode,
 		current_index=0,
 		round_number=1,
+		round_duration_seconds=round_duration_seconds,
 		is_active=True,
 	)
 	session.add(tracker)
 	await session.flush()
+
+	# Начало первого хода — такая же граница, как и любая другая: эффекты
+	# участника с событием turn_start в end_events снимаются сразу.
+	await _tick_turn_effects(session, _first_turn_entries(entries, order_mode), TURN_START_EVENT)
 	return tracker
 
 async def next_turn(session: AsyncSession, session_id: UUID, master_id: UUID) -> InitiativeTracker:
@@ -199,6 +367,7 @@ async def next_turn(session: AsyncSession, session_id: UUID, master_id: UUID) ->
 
 	next_index = tracker.current_index + 1
 	next_round = tracker.round_number
+	round_changed = False
 
 	if next_round >= DB_INT_MAX:
 		raise errors.GameStateConflict("Достигнут предел хранения номера раунда")
@@ -207,6 +376,7 @@ async def next_turn(session: AsyncSession, session_id: UUID, master_id: UUID) ->
 		# Одновременные заявки: все участники действуют в одном окне раунда.
 		next_index = 0
 		next_round += 1
+		round_changed = True
 	elif tracker.order_mode == "grouped":
 		current_group = _group_of(order[tracker.current_index])
 		next_index = None
@@ -219,12 +389,59 @@ async def next_turn(session: AsyncSession, session_id: UUID, master_id: UUID) ->
 		if next_index is None:
 			next_index = 0
 			next_round += 1
+			round_changed = True
 	elif next_index >= len(order):
 		next_index = 0
 		next_round += 1
+		round_changed = True
+
+	# Границы хода и раунда идут до смены позиции трекера, потому что эффекты
+	# требуют сессии без ожидающих изменений. Порядок: закончившийся ход,
+	# граница раунда, начавшийся ход.
+	end_entries: list[dict] = []
+	start_entries: list[dict] = []
+
+	if tracker.order_mode == "grouped":
+		end_entries = _group_entries(order, _group_of(order[tracker.current_index]))
+		start_entries = _group_entries(order, _group_of(order[next_index]))
+	elif tracker.order_mode != "simultaneous":
+		end_entries = [order[tracker.current_index]]
+		start_entries = [order[next_index]]
+
+	if end_entries:
+		await _tick_turn_effects(session, end_entries, TURN_END_EVENT)
+
+	# Тик эффектов раунда идёт только на границе раунда: внутри раунда смена
+	# хода длительность в раундах не сокращает.
+	if round_changed:
+		await _tick_round_effects(session, order, tracker.round_duration_seconds)
+
+	if start_entries:
+		await _tick_turn_effects(session, start_entries, TURN_START_EVENT)
 
 	tracker.current_index = next_index
 	tracker.round_number = next_round
+
+	await session.flush()
+	return tracker
+
+async def set_round_duration(session: AsyncSession, session_id: UUID, master_id: UUID,
+		seconds: int) -> InitiativeTracker:
+	"""Ручная корректировка длительности раунда (ТЗ §6.4).
+
+	Срок задаёт мастер, а не система по умолчанию: у разных правил раунд
+	длится по-разному. Пропуск раунда при этом не восстанавливается.
+	"""
+	await access.get_session_context(session, session_id, master_id, write=True, master_only=True, require_active=True)
+	tracker = await _get_tracker(session, session_id, lock=True)
+
+	if tracker is None:
+		raise errors.GameNotFound("Очередь ходов не найдена")
+
+	if isinstance(seconds, bool) or not isinstance(seconds, int) or not 1 <= seconds <= 86400:
+		raise errors.InvalidGameInput("Длительность раунда задаётся целым числом от 1 до 86400 секунд")
+
+	tracker.round_duration_seconds = seconds
 	await session.flush()
 	return tracker
 

@@ -4,7 +4,8 @@
 
 Проверяет окна реакций (ручная подача приостанавливает действие, автомати-
 ческая закрывается сразу), групповые фазы и одновременные заявки, добавление
-участников и замену порядка без сброса хода, а также защиту схемы.
+участников и замену порядка без сброса хода, расчёт порядка по инициативе на
+сервере, а также защиту схемы.
 """
 
 from __future__ import annotations
@@ -204,6 +205,107 @@ class CombatReactionsTests(PostgresTestCase):
                 await start_combat(
                     session, self.session_id, self.master_id, _COMBATANTS,
                     order_mode="random",
+                )
+
+    # ------------------------------------------------------------------ #
+    #  Расчёт порядка по инициативе
+    # ------------------------------------------------------------------ #
+
+    async def test_start_combat_sorts_by_initiative(self):
+        """Серверный расчёт: больше инициатива — раньше ход (ТЗ §6.4)."""
+        unsorted = [
+            {"name": "Гоблин", "initiative": 8},
+            {"name": "Герой", "initiative": 15},
+            {"name": "Орк", "initiative": 12},
+        ]
+
+        async with self.sessions() as session:
+            tracker = await start_combat(
+                session, self.session_id, self.master_id, unsorted,
+                order_sort="initiative",
+            )
+            await session.commit()
+
+        names = [item["name"] for item in tracker.turn_order_json]
+        self.assertEqual(names, ["Герой", "Орк", "Гоблин"])
+        self.assertEqual(tracker.current_index, 0)
+
+    async def test_start_combat_keeps_manual_order(self):
+        """Ручной режим: порядок мастера сохраняется без сортировки."""
+        unsorted = [
+            {"name": "Гоблин", "initiative": 8},
+            {"name": "Герой", "initiative": 15},
+            {"name": "Орк", "initiative": 12},
+        ]
+
+        async with self.sessions() as session:
+            tracker = await start_combat(session, self.session_id, self.master_id, unsorted)
+            await session.commit()
+
+        names = [item["name"] for item in tracker.turn_order_json]
+        self.assertEqual(names, ["Гоблин", "Герой", "Орк"])
+
+    async def test_initiative_sort_keeps_order_of_equal_values(self):
+        """Равная инициатива: расчёт устойчив и не переставляет участников."""
+        combatants = [
+            {"name": "Первый", "initiative": 10},
+            {"name": "Второй", "initiative": 10},
+            {"name": "Третий", "initiative": 10},
+        ]
+
+        async with self.sessions() as session:
+            tracker = await start_combat(
+                session, self.session_id, self.master_id, combatants,
+                order_sort="initiative",
+            )
+            await session.commit()
+
+        names = [item["name"] for item in tracker.turn_order_json]
+        self.assertEqual(names, ["Первый", "Второй", "Третий"])
+
+    async def test_initiative_sort_puts_missing_last(self):
+        """Без инициативы участник идёт в конец, а не первым."""
+        combatants = [
+            {"name": "Без инициативы"},
+            {"name": "Слабая", "initiative": -3},
+            {"name": "Сильная", "initiative": 20},
+        ]
+
+        async with self.sessions() as session:
+            tracker = await start_combat(
+                session, self.session_id, self.master_id, combatants,
+                order_sort="initiative",
+            )
+            await session.commit()
+
+        names = [item["name"] for item in tracker.turn_order_json]
+        self.assertEqual(names, ["Сильная", "Слабая", "Без инициативы"])
+
+    async def test_grouped_initiative_sort_keeps_phases(self):
+        """В групповом порядке расчёт идёт внутри фазы, фазы не меняются."""
+        combatants = [
+            {"name": "Слабый герой", "group": "герои", "initiative": 4},
+            {"name": "Сильный герой", "group": "герои", "initiative": 18},
+            {"name": "Слабый враг", "group": "враги", "initiative": 2},
+            {"name": "Сильный враг", "group": "враги", "initiative": 16},
+        ]
+
+        async with self.sessions() as session:
+            tracker = await start_combat(
+                session, self.session_id, self.master_id, combatants,
+                order_mode="grouped", order_sort="initiative",
+            )
+            await session.commit()
+
+        names = [item["name"] for item in tracker.turn_order_json]
+        self.assertEqual(names, ["Сильный герой", "Слабый герой", "Сильный враг", "Слабый враг"])
+
+    async def test_start_combat_rejects_unknown_order_sort(self):
+        async with self.sessions() as session:
+            with self.assertRaises(InvalidGameInput):
+                await start_combat(
+                    session, self.session_id, self.master_id, _COMBATANTS,
+                    order_sort="dice",
                 )
 
     async def test_grouped_order_requires_group_for_every_entry(self):

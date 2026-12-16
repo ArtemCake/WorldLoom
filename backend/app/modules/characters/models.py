@@ -5,7 +5,7 @@
 from __future__ import annotations
 from datetime import datetime
 from uuid import UUID, uuid4
-from sqlalchemy import (CheckConstraint, Boolean, Computed, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, inspect, text)
+from sqlalchemy import (BigInteger, CheckConstraint, Boolean, Computed, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, inspect, text)
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.infrastructure.database.base import Base
@@ -970,6 +970,18 @@ class EffectInstance(Base):
 			"source_type <> ''",
 			name="ck_effect_instances_source_type",
 		),
+		CheckConstraint(
+                    "rounds_elapsed >= 0",
+                    name="ck_effect_instances_rounds_elapsed",
+            ),
+            CheckConstraint(
+                    "turns_elapsed >= 0",
+                    name="ck_effect_instances_turns_elapsed",
+            ),
+            CheckConstraint(
+                    "game_seconds_elapsed >= 0",
+                    name="ck_effect_instances_game_seconds_elapsed",
+            ),
 		UniqueConstraint(
 			"owner_key",
 			"application_key",
@@ -1028,6 +1040,22 @@ class EffectInstance(Base):
 	)
 	duration_value: Mapped[int | None] = mapped_column(Integer, nullable=True)
 	duration_unit: Mapped[str | None] = mapped_column(String(20), nullable=True)
+	#: Сколько раундов экземпляр уже прожил: событие раунда двигает счётчик
+	#: и снимает экземпляр, когда длительность в раундах исчерпана.
+	rounds_elapsed: Mapped[int] = mapped_column(
+		Integer, default=0, server_default="0", nullable=False,
+	)
+	#: Сколько ходов экземпляр уже прожил: событие хода двигает счётчик и
+	#: снимает экземпляр, когда длительность в ходах исчерпана.
+	turns_elapsed: Mapped[int] = mapped_column(
+		Integer, default=0, server_default="0", nullable=False,
+	)
+	#: Сколько секунд игрового времени экземпляр уже прожил: течение времени
+	#: сцены (или длительность раунда в бою) двигает счётчик и снимает
+	#: экземпляр, когда длительность в секундах, минутах или часах исчерпана.
+	game_seconds_elapsed: Mapped[int] = mapped_column(
+		BigInteger, default=0, server_default="0", nullable=False,
+	)
 	# События прекращения — коды, по которым экземпляр снимается (§12).
 	end_events: Mapped[list | None] = mapped_column(
 		JSONB(none_as_null=True), nullable=True,

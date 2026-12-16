@@ -33,7 +33,7 @@ NPC_PROFILES = ("idle", "guard", "patrol", "follow")
 #: Состояние автоматики: действует, потерял цель, ждёт мастера.
 NPC_STATUSES = ("active", "target_lost", "waiting_master")
 
-#: Предел радиуса зрения НПС в гексах.
+#: Предел радиуса зрения и слуха НПС в гексах.
 NPC_MAX_PERCEPTION_RADIUS = 60
 
 
@@ -61,6 +61,10 @@ class GameNpcBehaviour(Base):
 		CheckConstraint(
 			f"perception_radius >= 0 AND perception_radius <= {NPC_MAX_PERCEPTION_RADIUS}",
 			name="ck_game_npc_behaviours_perception_radius",
+		),
+		CheckConstraint(
+			f"hearing_radius >= 0 AND hearing_radius <= {NPC_MAX_PERCEPTION_RADIUS}",
+			name="ck_game_npc_behaviours_hearing_radius",
 		),
 	)
 
@@ -96,6 +100,11 @@ class GameNpcBehaviour(Base):
 	#: Радиус собственного зрения НПС в гексах.
 	perception_radius: Mapped[int] = mapped_column(
 		Integer, default=6, server_default="6", nullable=False,
+	)
+	#: Радиус слуха НПС в гексах. Слух не даёт зрения: он сообщает только
+	#: факт шума по distant token, без его состояния (ТЗ §6.4).
+	hearing_radius: Mapped[int] = mapped_column(
+		Integer, default=0, server_default="0", nullable=False,
 	)
 	#: Маршрут патруля: список точек {"grid_x", "grid_y"}.
 	route_json: Mapped[list] = mapped_column(

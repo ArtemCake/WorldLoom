@@ -1,0 +1,65 @@
+<!-- frontend/templates/games/partials/session_reactions.html -->
+
+{% if selected_session and can_manage_combat %}
+<section class="session-reactions" data-session-reactions data-session-id="{{ selected_session.id }}"
+         aria-busy="false" aria-labelledby="session-reactions-title">
+	<header class="session-reactions__header">
+		<h2 id="session-reactions-title">Окна реакций</h2>
+		
+		<button type="button" class="btn btn-outline-primary" data-reactions-refresh>
+			Обновить окна
+		</button>
+	</header>
+	
+	<p data-reactions-message class="session-reactions__message" role="status" aria-live="polite"></p>
+	
+	<ul data-reactions-list class="session-reactions__list" aria-label="Окна реакций сессии"></ul>
+	
+	<p data-reactions-empty class="session-reactions__hint" hidden>Окон реакций нет.</p>
+	
+	<form data-reactions-form hx-boost="false">
+		<fieldset>
+			<legend>Подать реакцию</legend>
+			
+			<p>
+				<label for="reactions-reactor">Участник</label>
+				<select id="reactions-reactor" name="reactor" data-reactions-reactor required>
+					<option value="">Участник не выбран</option>
+				</select>
+			</p>
+			
+			<p>
+				<label for="reactions-trigger">Повод</label>
+				<input id="reactions-trigger" name="trigger" data-reactions-trigger type="text"
+				       maxlength="200" required>
+			</p>
+			
+			<p>
+				<label for="reactions-mode">Режим</label>
+				<select id="reactions-mode" name="mode" data-reactions-mode>
+					<option value="manual">Ручная подача</option>
+					<option value="automatic">Автоматическая</option>
+				</select>
+			</p>
+			
+			<p data-reactions-decision-field hidden>
+				<label for="reactions-decision">Готовое решение</label>
+				<input id="reactions-decision" name="decision" data-reactions-decision type="text"
+				       maxlength="500">
+			</p>
+			
+			<p>
+				Ручная подача приостанавливает продвижение очереди до решения мастера.
+				Автоматическая закрывается сразу указанным решением и действие не приостанавливает.
+				Подача возможна только во время боя и для участника из очереди ходов.
+			</p>
+			
+			<button type="submit" class="btn btn-primary" data-reactions-submit>Подать реакцию</button>
+		</fieldset>
+	</form>
+	
+	<noscript>
+		<p>Для окон реакций необходим JavaScript.</p>
+	</noscript>
+</section>
+{% endif %}

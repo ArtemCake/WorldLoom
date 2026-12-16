@@ -19,6 +19,12 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from backend.app.infrastructure.database.model_registry import configure_models
+from backend.app.modules.characters.models import CharacterSheet
+from backend.app.modules.characters.schemas.effect_schemas import (
+    EffectInstanceApplyIn,
+    EffectModifierIn,
+)
+from backend.app.modules.characters.services import effect_service
 from backend.app.modules.game_systems.models.game_systems import GameSystem
 from backend.app.modules.games.models.lobby import Game, InitiativeTracker, Session as GameSession
 from backend.app.modules.maps import errors
@@ -29,6 +35,7 @@ from backend.app.modules.maps.scene_schemas import (
     SceneClockAdvance,
     SceneClockSet,
     SceneCreate,
+    SceneTokenCreate,
 )
 from backend.app.modules.maps.services import scene_clock_service as clock_service
 from backend.app.modules.maps.services import scene_service as scenes
@@ -46,6 +53,7 @@ _GAMES = Game.__table__
 _SESSIONS = GameSession.__table__
 _MAPS = CampaignMap.__table__
 _TRACKERS = InitiativeTracker.__table__
+_SHEETS = CharacterSheet.__table__
 
 
 class SceneClockTests(PostgresTestCase):
@@ -169,6 +177,60 @@ class SceneClockTests(PostgresTestCase):
             )
             await session.commit()
             return scene.id
+
+    async def _sheet(self, owner_id=None):
+        """Игровой лист: на него ссылается токен сцены."""
+        sheet_id = uuid4()
+        async with self.sessions.begin() as session:
+            await session.execute(
+                _SHEETS.insert().values(
+                    id=sheet_id,
+                    player_id=owner_id or self.master_id,
+                    game_id=self.game_id,
+                    state_json=None,
+                    revision=1,
+                    is_active_in_game=True,
+                )
+            )
+
+        return sheet_id
+
+    async def _token(self, scene_id, sheet_id):
+        """Токен сцены с игровым листом: лист считается присутствующим."""
+        async with self.sessions() as session:
+            await scenes.create_scene_token(
+                session, scene_id, self.master_id,
+                SceneTokenCreate(
+                    character_sheet_id=sheet_id,
+                    image_url="/media/token.png",
+                    grid_x=0,
+                    grid_y=0,
+                ),
+                self.map_id,
+            )
+            await session.commit()
+
+    async def _effect(self, sheet_id, duration_value, duration_unit):
+        async with self.sessions() as session:
+            sheet = await session.get(CharacterSheet, sheet_id)
+            await effect_service.apply_effect(
+                session,
+                sheet,
+                EffectInstanceApplyIn(
+                    source_type="spell",
+                    modifiers=[EffectModifierIn(code="strength", value=2)],
+                    duration_value=duration_value,
+                    duration_unit=duration_unit,
+                ),
+            )
+            await session.commit()
+
+    async def _effects(self, sheet_id):
+        async with self.sessions() as session:
+            sheet = await session.get(CharacterSheet, sheet_id)
+            read = await effect_service.read_effect_instances(session, sheet)
+
+        return read.items
 
     # ------------------------------------------------------------------ #
     #  Чтение и продвижение
@@ -358,6 +420,174 @@ class SceneClockTests(PostgresTestCase):
             await session.commit()
 
         self.assertEqual(clock.elapsed_seconds, 30)
+
+    # ------------------------------------------------------------------ #
+    #  Игровое время эффектов
+    # ------------------------------------------------------------------ #
+
+    async def test_scene_time_advances_effect_duration(self):
+        """Длительность в минутах движется вместе со шкалой сцены."""
+        scene_id = await self._scene()
+        sheet_id = await self._sheet()
+        await self._token(scene_id, sheet_id)
+        await self._effect(sheet_id, 3, "minutes")
+
+        async with self.sessions() as session:
+            await clock_service.advance_scene_clock(
+                session, scene_id, self.master_id,
+                SceneClockAdvance(seconds=60, reason="привал"), self.map_id,
+            )
+            await session.commit()
+
+        (effect,) = await self._effects(sheet_id)
+        self.assertEqual(effect.status, "active")
+        self.assertEqual(effect.game_seconds_elapsed, 60)
+
+        async with self.sessions() as session:
+            await clock_service.advance_scene_clock(
+                session, scene_id, self.master_id,
+                SceneClockAdvance(seconds=60, reason="привал"), self.map_id,
+            )
+            await session.commit()
+
+        (effect,) = await self._effects(sheet_id)
+        self.assertEqual(effect.status, "active")
+        self.assertEqual(effect.game_seconds_elapsed, 120)
+
+        async with self.sessions() as session:
+            await clock_service.advance_scene_clock(
+                session, scene_id, self.master_id,
+                SceneClockAdvance(seconds=60, reason="привал"), self.map_id,
+            )
+            await session.commit()
+
+        (effect,) = await self._effects(sheet_id)
+        self.assertEqual(effect.status, "withdrawn")
+        self.assertEqual(effect.game_seconds_elapsed, 180)
+
+    async def test_scene_time_expires_hour_duration(self):
+        scene_id = await self._scene()
+        sheet_id = await self._sheet()
+        await self._token(scene_id, sheet_id)
+        await self._effect(sheet_id, 1, "hours")
+
+        async with self.sessions() as session:
+            await clock_service.advance_scene_clock(
+                session, scene_id, self.master_id,
+                SceneClockAdvance(seconds=3599, reason="долгий путь"), self.map_id,
+            )
+            await session.commit()
+
+        (effect,) = await self._effects(sheet_id)
+        self.assertEqual(effect.status, "active")
+
+        async with self.sessions() as session:
+            await clock_service.advance_scene_clock(
+                session, scene_id, self.master_id,
+                SceneClockAdvance(seconds=1, reason="долгий путь"), self.map_id,
+            )
+            await session.commit()
+
+        (effect,) = await self._effects(sheet_id)
+        self.assertEqual(effect.status, "withdrawn")
+        self.assertEqual(effect.game_seconds_elapsed, 3600)
+
+    async def test_scene_time_does_not_expire_round_duration(self):
+        """Раунды и ходы течением игрового времени не снимаются."""
+        scene_id = await self._scene()
+        sheet_id = await self._sheet()
+        await self._token(scene_id, sheet_id)
+        await self._effect(sheet_id, 1, "rounds")
+
+        async with self.sessions() as session:
+            await clock_service.advance_scene_clock(
+                session, scene_id, self.master_id,
+                SceneClockAdvance(seconds=3600, reason="привал"), self.map_id,
+            )
+            await session.commit()
+
+        (effect,) = await self._effects(sheet_id)
+        self.assertEqual(effect.status, "active")
+        self.assertEqual(effect.rounds_elapsed, 0)
+
+    async def test_scene_time_does_not_touch_other_scene_sheet(self):
+        first = await self._scene()
+        second = await self._scene()
+        first_sheet = await self._sheet()
+        second_sheet = await self._sheet()
+        await self._token(first, first_sheet)
+        await self._token(second, second_sheet)
+        await self._effect(second_sheet, 1, "minutes")
+
+        async with self.sessions() as session:
+            await clock_service.advance_scene_clock(
+                session, first, self.master_id,
+                SceneClockAdvance(seconds=3600, reason="привал"), self.map_id,
+            )
+            await session.commit()
+
+        (effect,) = await self._effects(second_sheet)
+        self.assertEqual(effect.status, "active")
+        self.assertEqual(effect.game_seconds_elapsed, 0)
+
+    async def test_sheet_without_token_is_not_ticked(self):
+        """Вне сцены время не течёт: лист без токена на сцене не двигается."""
+        scene_id = await self._scene()
+        sheet_id = await self._sheet()
+        await self._effect(sheet_id, 1, "minutes")
+
+        async with self.sessions() as session:
+            await clock_service.advance_scene_clock(
+                session, scene_id, self.master_id,
+                SceneClockAdvance(seconds=3600, reason="привал"), self.map_id,
+            )
+            await session.commit()
+
+        (effect,) = await self._effects(sheet_id)
+        self.assertEqual(effect.status, "active")
+        self.assertEqual(effect.game_seconds_elapsed, 0)
+
+    async def test_duplicate_token_ticks_once(self):
+        scene_id = await self._scene()
+        sheet_id = await self._sheet()
+        await self._token(scene_id, sheet_id)
+        await self._token(scene_id, sheet_id)
+        await self._effect(sheet_id, 1, "minutes")
+
+        async with self.sessions() as session:
+            await clock_service.advance_scene_clock(
+                session, scene_id, self.master_id,
+                SceneClockAdvance(seconds=60, reason="привал"), self.map_id,
+            )
+            await session.commit()
+
+        (effect,) = await self._effects(sheet_id)
+        self.assertEqual(effect.game_seconds_elapsed, 60)
+
+    async def test_manual_correction_does_not_tick_effects(self):
+        """Ручная правка шкалы — не течение времени: длительность стоит."""
+        scene_id = await self._scene()
+        sheet_id = await self._sheet()
+        await self._token(scene_id, sheet_id)
+        await self._effect(sheet_id, 1, "hours")
+
+        async with self.sessions() as session:
+            await clock_service.set_scene_clock(
+                session, scene_id, self.master_id,
+                SceneClockSet(elapsed_seconds=7200, reason="мастер поправил"),
+                self.map_id,
+            )
+            await session.commit()
+
+        async with self.sessions() as session:
+            clock = await clock_service.read_scene_clock(
+                session, scene_id, self.master_id, self.map_id,
+            )
+
+        (effect,) = await self._effects(sheet_id)
+        self.assertEqual(clock.elapsed_seconds, 7200)
+        self.assertEqual(effect.status, "active")
+        self.assertEqual(effect.game_seconds_elapsed, 0)
 
     # ------------------------------------------------------------------ #
     #  Схема

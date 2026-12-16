@@ -12,11 +12,15 @@ from fastapi.responses import JSONResponse
 from pydantic import JsonValue
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.modules.games.dependencies import ActorId, OperationSession, WRITE_DEPENDENCIES, write_operation
-from backend.app.modules.games.schemas.combat import (CombatantAdd, OrderMode, ReactionDecision, ReactionWindowCreate,
-	TurnOrderReplace)
+from backend.app.modules.games.schemas.combat import (CombatantAdd, CombatEventCreate, CombatEventDecision,
+        CombatOutcomeCreate, CombatOutcomeDecision,
+        OrderMode, OrderSort, ReactionDecision, ReactionWindowCreate, RoundDurationIn, TurnOrderReplace)
 from backend.app.modules.games.schemas.dice import DiceRollIn, DiceRollRead, GameCheckIn
-from backend.app.modules.games.schemas.game_state import TokenCreate, TokenMove, TokenRead, TokenUpdate
-from backend.app.modules.games.services import check_service, dice_service, initiative_service, reaction_service, token_service
+from backend.app.modules.games.schemas.game_state import (
+	TokenCreate, TokenMove, TokenRead, TokenUpdate, TurnOrderCreate,
+)
+from backend.app.modules.games.services import (check_service, combat_event_service, combat_outcome_service,
+        dice_service, initiative_service, npc_behaviour_service, reaction_service, token_service)
 from backend.app.web.exception_handlers import GameErrorRoute
 
 
@@ -44,21 +48,60 @@ def _tracker_response(tracker: Any) -> JSONResponse:
 	return JSONResponse(content=jsonable_encoder(content), headers={"Cache-Control": "no-store"})
 
 def _reaction_response(window: Any) -> JSONResponse:
-	content = {
-		"id": window.id,
-		"session_id": window.session_id,
-		"reactor": window.reactor,
-		"trigger": window.trigger,
-		"mode": window.mode,
-		"status": window.status,
-		"decision": window.decision,
-		"created_by": window.created_by,
-		"decided_by": window.decided_by,
-		"decided_at": window.decided_at,
-		"created_at": window.created_at,
-		"updated_at": window.updated_at,
-	}
-	return JSONResponse(content=jsonable_encoder(content), headers={"Cache-Control": "no-store"})
+        content = {
+                "id": window.id,
+                "session_id": window.session_id,
+                "reactor": window.reactor,
+                "trigger": window.trigger,
+                "mode": window.mode,
+                "status": window.status,
+                "decision": window.decision,
+                "created_by": window.created_by,
+                "decided_by": window.decided_by,
+                "decided_at": window.decided_at,
+                "created_at": window.created_at,
+                "updated_at": window.updated_at,
+        }
+        return JSONResponse(content=jsonable_encoder(content), headers={"Cache-Control": "no-store"})
+
+def _event_content(event: Any) -> dict:
+        return {
+                "id": event.id,
+                "session_id": event.session_id,
+                "event_code": event.event_code,
+                "note": event.note,
+                "proposed_order": event.proposed_order,
+                "order_mode": event.order_mode,
+                "order_sort": event.order_sort,
+                "round_duration_seconds": event.round_duration_seconds,
+                "status": event.status,
+                "created_by": event.created_by,
+                "decided_by": event.decided_by,
+                "decided_at": event.decided_at,
+                "created_at": event.created_at,
+                "updated_at": event.updated_at,
+        }
+
+def _event_response(event: Any) -> JSONResponse:
+        return JSONResponse(content=jsonable_encoder(_event_content(event)), headers={"Cache-Control": "no-store"})
+
+def _outcome_content(outcome: Any) -> dict:
+        return {
+                "id": outcome.id,
+                "session_id": outcome.session_id,
+                "side_key": outcome.side_key,
+                "outcome_code": outcome.outcome_code,
+                "note": outcome.note,
+                "status": outcome.status,
+                "created_by": outcome.created_by,
+                "decided_by": outcome.decided_by,
+                "decided_at": outcome.decided_at,
+                "created_at": outcome.created_at,
+                "updated_at": outcome.updated_at,
+        }
+
+def _outcome_response(outcome: Any) -> JSONResponse:
+        return JSONResponse(content=jsonable_encoder(_outcome_content(outcome)), headers={"Cache-Control": "no-store"})
 
 @router.post("/tokens", response_model=TokenRead, status_code=201, operation_id="createToken", dependencies=WRITE_DEPENDENCIES)
 async def create_token(data: TokenCreate, actor_id: ActorId, session: OperationSession) -> TokenRead:
@@ -90,16 +133,133 @@ async def get_combat_state(session_id: UUID, actor_id: ActorId, session: Operati
 	content = await initiative_service.get_combat_state(session, session_id, actor_id)
 	return JSONResponse(content=jsonable_encoder(content), headers={"Cache-Control": "no-store"})
 
-@router.post("/{session_id}/combat/start", operation_id="startCombat", dependencies=WRITE_DEPENDENCIES)
-async def start_combat(session_id: UUID, combatants: Combatants, actor_id: ActorId, session: OperationSession,
-		order_mode: OrderMode = Query(default="sequential")) -> JSONResponse:
-	operation = initiative_service.start_combat(session, session_id, actor_id, combatants, order_mode)
-	return await write_operation(session, operation, _tracker_response)
+@router.post("/{session_id}/combat", status_code=201, dependencies=WRITE_DEPENDENCIES,
+	operation_id="startCombat")
+async def start_combat(session_id: UUID, combatants: TurnOrderCreate, master_id: ActorId, response: Response,
+                order_mode: OrderMode = Query(default="sequential"),
+                round_duration_seconds: int | None = Query(default=None, ge=1, le=86400),
+	        order_sort: OrderSort = Query(default="manual")) -> JSONResponse:
+	"""Запустить бой: порядок задаёт мастер или его рассчитывает сервер.
 
-@router.post("/{session_id}/combat/next-turn", operation_id="nextTurn", dependencies=WRITE_DEPENDENCIES)
+	``order_sort=manual`` сохраняет перечисление мастера как есть,
+	``order_sort=initiative`` сортирует участников по убыванию инициативы
+	(ТЗ §6.4). Длительность раунда задаётся правилами этой игры, а не
+	общей константой; без параметра раунд идёт без срока и мастер
+	указывает его позже.
+	"""
+	def _tracker_response(tracker):
+		return {"session_id": tracker.session_id, "order_mode": tracker.order_mode,
+			"turn_order": [_public_entry(item) for item in tracker.turn_order_json],
+			"current_index": tracker.current_index, "round_number": tracker.round_number,
+			"round_duration_seconds": tracker.round_duration_seconds, "pending_reaction": None}
+
+	return await write_operation(session, initiative_service.start_combat(session, session_id, master_id,
+                combatants.entries, order_mode, round_duration_seconds, order_sort), _tracker_response)
+
+@router.get("/{session_id}/combat/events", operation_id="listCombatEvents")
+async def list_combat_events(session_id: UUID, actor_id: ActorId, session: OperationSession,
+                status: str | None = Query(default=None, max_length=20)) -> JSONResponse:
+        """События правил этой сессии: нападение, провал скрытности и их решения."""
+        events = await combat_event_service.list_events(session, session_id, actor_id, status)
+        content = [_event_content(event) for event in events]
+        return JSONResponse(content=jsonable_encoder(content), headers={"Cache-Control": "no-store"})
+
+@router.post("/{session_id}/combat/events", status_code=201, operation_id="createCombatEvent",
+                dependencies=WRITE_DEPENDENCIES)
+async def create_combat_event(session_id: UUID, data: CombatEventCreate, actor_id: ActorId,
+                session: OperationSession) -> JSONResponse:
+        """Заявить событие правил (ТЗ §6.4): бой начнёт мастер после подтверждения состава."""
+        operation = combat_event_service.create_event(session, session_id, actor_id, data)
+        response = await write_operation(session, operation, _event_response)
+        response.status_code = 201
+        return response
+
+@router.get("/{session_id}/combat/events/{event_id}", operation_id="getCombatEvent")
+async def get_combat_event(session_id: UUID, event_id: UUID, actor_id: ActorId,
+                session: OperationSession) -> JSONResponse:
+        event = await combat_event_service.get_event(session, session_id, event_id, actor_id)
+        return JSONResponse(content=jsonable_encoder(_event_content(event)), headers={"Cache-Control": "no-store"})
+
+@router.post("/{session_id}/combat/events/{event_id}/decision", operation_id="decideCombatEvent",
+                dependencies=WRITE_DEPENDENCIES)
+async def decide_combat_event(session_id: UUID, event_id: UUID, data: CombatEventDecision, actor_id: ActorId,
+                session: OperationSession) -> JSONResponse:
+        """Мастер подтверждает состав и запускает бой по событию правил или отклоняет его."""
+        operation = combat_event_service.decide_event(session, session_id, actor_id, event_id, data)
+        return await write_operation(session, operation, _event_response)
+
+@router.post("/{session_id}/combat/events/{event_id}/cancel", status_code=204,
+                operation_id="cancelCombatEvent", dependencies=WRITE_DEPENDENCIES)
+async def cancel_combat_event(session_id: UUID, event_id: UUID, actor_id: ActorId,
+                session: OperationSession) -> Response:
+        await write_operation(session, combat_event_service.cancel_event(session, session_id, actor_id, event_id))
+        return Response(status_code=204)
+
+@router.get("/{session_id}/combat/outcomes", operation_id="listCombatOutcomes")
+async def list_combat_outcomes(session_id: UUID, actor_id: ActorId, session: OperationSession,
+                status: str | None = Query(default=None, max_length=20)) -> JSONResponse:
+        """Исходы сторон этой сессии: нейтрализация, сдача, побег и их решения."""
+        outcomes = await combat_outcome_service.list_outcomes(session, session_id, actor_id, status)
+        content = [_outcome_content(outcome) for outcome in outcomes]
+        return JSONResponse(content=jsonable_encoder(content), headers={"Cache-Control": "no-store"})
+
+@router.post("/{session_id}/combat/outcomes", status_code=201, operation_id="createCombatOutcome",
+                dependencies=WRITE_DEPENDENCIES)
+async def create_combat_outcome(session_id: UUID, data: CombatOutcomeCreate, actor_id: ActorId,
+                session: OperationSession) -> JSONResponse:
+        """Заявить исход стороны (ТЗ §6.4): мастер подтверждает и завершает бой."""
+        operation = combat_outcome_service.create_outcome(session, session_id, actor_id, data)
+        response = await write_operation(session, operation, _outcome_response)
+        response.status_code = 201
+        return response
+
+@router.get("/{session_id}/combat/outcomes/{outcome_id}", operation_id="getCombatOutcome")
+async def get_combat_outcome(session_id: UUID, outcome_id: UUID, actor_id: ActorId,
+                session: OperationSession) -> JSONResponse:
+        outcome = await combat_outcome_service.get_outcome(session, session_id, outcome_id, actor_id)
+        return JSONResponse(content=jsonable_encoder(_outcome_content(outcome)),
+                headers={"Cache-Control": "no-store"})
+
+@router.post("/{session_id}/combat/outcomes/{outcome_id}/decision", operation_id="decideCombatOutcome",
+                dependencies=WRITE_DEPENDENCIES)
+async def decide_combat_outcome(session_id: UUID, outcome_id: UUID, data: CombatOutcomeDecision,
+                actor_id: ActorId, session: OperationSession) -> JSONResponse:
+        """Мастер применяет исход стороны и завершает бой или отклоняет исход."""
+        operation = combat_outcome_service.decide_outcome(session, session_id, actor_id, outcome_id, data)
+        return await write_operation(session, operation, _outcome_response)
+
+@router.post("/{session_id}/combat/outcomes/{outcome_id}/cancel", status_code=204,
+                operation_id="cancelCombatOutcome", dependencies=WRITE_DEPENDENCIES)
+async def cancel_combat_outcome(session_id: UUID, outcome_id: UUID, actor_id: ActorId,
+                session: OperationSession) -> Response:
+        await write_operation(session, combat_outcome_service.cancel_outcome(session, session_id, actor_id, outcome_id))
+        return Response(status_code=204)
+
+@router.patch("/{session_id}/combat/round-duration", dependencies=WRITE_DEPENDENCIES,
+	operation_id="setCombatRoundDuration")
+async def set_round_duration(session_id: UUID, duration: RoundDurationIn, master_id: ActorId,
+		response: Response) -> JSONResponse:
+	"""Скорректировать длительность раунда вручную (ТЗ §6.4)."""
+	def _tracker_response(tracker):
+		return {"session_id": tracker.session_id, "order_mode": tracker.order_mode,
+			"turn_order": [_public_entry(item) for item in tracker.turn_order_json],
+			"current_index": tracker.current_index, "round_number": tracker.round_number,
+			"round_duration_seconds": tracker.round_duration_seconds, "pending_reaction": None}
+
+	return await write_operation(session,
+		initiative_service.set_round_duration(session, session_id, master_id, duration.seconds),
+		_tracker_response)
+
+@router.post("/{session_id}/combat/next-turn", dependencies=WRITE_DEPENDENCIES, operation_id="nextTurn")
 async def next_turn(session_id: UUID, actor_id: ActorId, session: OperationSession) -> JSONResponse:
-	operation = initiative_service.next_turn(session, session_id, actor_id)
-	return await write_operation(session, operation, _tracker_response)
+	async def operation():
+		tracker = await initiative_service.next_turn(session, session_id, actor_id)
+		# Событие раунда двигает автоматических НПС: шаг идёт в той же
+		# транзакции, поэтому смена хода и решения НПС фиксируются вместе.
+		await npc_behaviour_service.step_automatic_for_session(session, session_id, actor_id)
+		return tracker
+
+	return await write_operation(session, operation(), _tracker_response)
 
 @router.post("/{session_id}/combat/combatants", operation_id="addCombatant", dependencies=WRITE_DEPENDENCIES)
 async def add_combatant(session_id: UUID, data: CombatantAdd, actor_id: ActorId, session: OperationSession) -> JSONResponse:

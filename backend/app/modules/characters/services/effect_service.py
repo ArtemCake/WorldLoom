@@ -65,6 +65,21 @@ from backend.app.modules.game_systems.rules.effect_stacking import (
 
 StateOwner = Character | CharacterSheet
 
+# Единица длительности, которую двигает событие раунда; прочие единицы
+# (минуты, часы, до снятия) сервис не переводит сам.
+ROUND_DURATION_UNIT = "rounds"
+
+# Единица длительности, которую двигает событие конкретного хода (ТЗ §6.4).
+TURN_DURATION_UNIT = "turns"
+
+# Единицы длительности в игровом времени и их перевод в секунды (ТЗ §6.4).
+# Счётчик `game_seconds_elapsed` хранит прожитые секунды, поэтому минуты и
+# часы переводятся при сравнении: длительность сервиса не переводит.
+GAME_TIME_DURATION_UNITS: dict[str, int] = {"seconds": 1, "minutes": 60, "hours": 3600}
+
+# Код события прекращения, которым помечается истечение длительности.
+DURATION_EXPIRED_EVENT = "duration_expired"
+
 
 def _require_clean_session(session: AsyncSession) -> None:
 	"""Не блокировать строки поверх несохранённых ORM-изменений."""
@@ -219,6 +234,9 @@ def _read_instance(instance: EffectInstance) -> EffectInstanceRead:
 		application_key=instance.application_key,
 		duration_value=instance.duration_value,
 		duration_unit=instance.duration_unit,
+		rounds_elapsed=instance.rounds_elapsed or 0,
+                turns_elapsed=instance.turns_elapsed or 0,
+                game_seconds_elapsed=instance.game_seconds_elapsed or 0,
 		started_event=instance.started_event,
 		started_at=instance.started_at,
 		ended_at=instance.ended_at,
@@ -578,6 +596,173 @@ async def withdraw_by_event(
 
 	await session.flush()
 	return removed
+
+
+async def _tick_elapsed(
+	session: AsyncSession,
+	owner: StateOwner,
+	*,
+	units: dict[str, int],
+	counter: str,
+	amount: int,
+	event_code: str | None,
+	event_comment: str,
+	expired_comment: str,
+) -> list[EffectInstanceRead]:
+	"""Общий тик длительности: сдвиг счётчика и снятие истёкшего (§6.4).
+
+	Тик двигает счётчик прожитых единиц у действующих экземпляров на `amount`
+	и снимает те, у которых длительность задана в одной из `units` и
+	исчерпана: `units` связывает единицу длительности с её весом в единицах
+	счётчика. Если передан код события, снимаются и экземпляры, для которых
+	он перечислен в `end_events`. Экземпляры с длительностью в других
+	единицах тик не истекают: переводить раунды в ходы и игровое время
+	сервис не вправе.
+	"""
+	_require_clean_session(session)
+	owner_id = _owner_key(owner)
+	await _lock_owner(session, owner_id)
+
+	statement = (
+		select(EffectInstance)
+		.where(
+			EffectInstance.owner_key == owner_id,
+			EffectInstance.status != "withdrawn",
+		)
+		.order_by(EffectInstance.started_at, EffectInstance.id)
+	)
+	instances = list((await session.execute(statement)).scalars().all())
+
+	ticked: list[EffectInstanceRead] = []
+
+	for instance in instances:
+		ended_by_event = event_code is not None and event_code in (instance.end_events or [])
+
+		if ended_by_event:
+			old_status = instance.status
+			instance.status = "withdrawn"
+			instance.ended_at = _now()
+
+			session.add(
+				_change(
+					owner,
+					instance_id=instance.id,
+					reason_type="withdraw",
+					status_before=old_status,
+					status_after="withdrawn",
+					event_code=event_code,
+					comment=event_comment,
+				)
+			)
+			ticked.append(_read_instance(instance))
+			continue
+
+		setattr(instance, counter, (getattr(instance, counter) or 0) + amount)
+		elapsed = getattr(instance, counter)
+		weight = units.get(instance.duration_unit) if isinstance(instance.duration_unit, str) else None
+
+		expired = (
+			weight is not None
+			and isinstance(instance.duration_value, int)
+			and elapsed >= instance.duration_value * weight
+		)
+
+		if not expired:
+			continue
+
+		old_status = instance.status
+		instance.status = "withdrawn"
+		instance.ended_at = _now()
+
+		session.add(
+			_change(
+				owner,
+				instance_id=instance.id,
+				reason_type="withdraw",
+				status_before=old_status,
+				status_after="withdrawn",
+				event_code=DURATION_EXPIRED_EVENT,
+				comment=expired_comment,
+			)
+		)
+		ticked.append(_read_instance(instance))
+
+	await session.flush()
+	return ticked
+
+
+async def tick_rounds(
+	session: AsyncSession,
+	owner: StateOwner,
+	event_code: str | None = None,
+) -> list[EffectInstanceRead]:
+	"""Событие раунда: сдвинуть длительность в раундах и снять истёкшее (§6.4).
+
+	Если передан код события раунда, снимаются и экземпляры, для которых он
+	перечислен в `end_events`.
+	"""
+	return await _tick_elapsed(
+		session,
+		owner,
+		units={ROUND_DURATION_UNIT: 1},
+		counter="rounds_elapsed",
+		amount=1,
+		event_code=event_code,
+		event_comment="событие раунда",
+		expired_comment="длительность в раундах исчерпана",
+	)
+
+
+async def tick_turns(
+	session: AsyncSession,
+	owner: StateOwner,
+	event_code: str | None = None,
+) -> list[EffectInstanceRead]:
+	"""Событие хода: сдвинуть длительность в ходах и снять истёкшее (§6.4).
+
+	Начало и конец конкретного хода — отдельные события: экземпляр с кодом
+	события в `end_events` снимается на соответствующей границе.
+	"""
+	return await _tick_elapsed(
+		session,
+		owner,
+		units={TURN_DURATION_UNIT: 1},
+		counter="turns_elapsed",
+		amount=1,
+		event_code=event_code,
+		event_comment="событие хода",
+		expired_comment="длительность в ходах исчерпана",
+	)
+
+
+async def tick_game_time(
+	session: AsyncSession,
+	owner: StateOwner,
+	seconds: int,
+	event_code: str | None = None,
+) -> list[EffectInstanceRead]:
+	"""Течение игрового времени: сдвинуть длительность и снять истёкшее (§6.4).
+
+	Длительность в секундах, минутах и часах переводится в секунды по
+	`GAME_TIME_DURATION_UNITS`; экземпляры с длительностью в раундах и ходах
+	течение игрового времени не снимает.
+	"""
+	if isinstance(seconds, bool) or not isinstance(seconds, int) or seconds < 0:
+		raise InvalidCharacterStateChange("Длительность игрового времени задаётся целым неотрицательным числом секунд")
+
+	if seconds == 0:
+		return []
+
+	return await _tick_elapsed(
+		session,
+		owner,
+		units=GAME_TIME_DURATION_UNITS,
+		counter="game_seconds_elapsed",
+		amount=seconds,
+		event_code=event_code,
+		event_comment="течение игрового времени",
+		expired_comment="длительность в игровом времени исчерпана",
+	)
 
 
 async def read_effect_instances(

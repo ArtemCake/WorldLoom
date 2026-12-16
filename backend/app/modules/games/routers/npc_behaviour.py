@@ -20,7 +20,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.app.modules.games.dependencies import ActorId, OperationSession, WRITE_DEPENDENCIES, write_operation
 from backend.app.modules.games.schemas.npc_behaviour import (NpcBehaviourCreate,
-	NpcBehaviourRead, NpcBehaviourUpdate, NpcPerceptionRead, NpcStepRead)
+	NpcBehaviourRead, NpcBehaviourUpdate, NpcKnowledgeCreate, NpcKnowledgeRead,
+	NpcPerceptionRead, NpcStepRead)
 from backend.app.modules.games.services import npc_behaviour_service as service
 from backend.app.web.exception_handlers import GameErrorRoute
 
@@ -108,6 +109,62 @@ async def get_perception(game_id: UUID, npc_id: UUID, actor_id: ActorId, session
 	response: Response) -> NpcPerceptionRead:
 	response.headers.update(NO_STORE)
 	return await service.read_perception(session, game_id, npc_id, actor_id)
+
+
+@router.post(
+	"/{game_id}/npc-behaviours/step",
+	operation_id="stepAutomaticNpcBehaviours",
+	dependencies=WRITE_DEPENDENCIES,
+)
+async def step_automatic(game_id: UUID, actor_id: ActorId, session: OperationSession,
+	response: Response) -> JSONResponse:
+	"""Шаг всех автоматических НПС игры: событие раунда без ручного обхода."""
+	response.headers.update(NO_STORE)
+	steps = await write_operation(session, service.step_automatic(session, game_id, actor_id))
+	return JSONResponse(content=jsonable_encoder({"steps": steps}), headers=dict(NO_STORE))
+
+
+@router.get(
+	"/{game_id}/npcs/{npc_id}/behaviour/knowledge",
+	response_model=list[NpcKnowledgeRead],
+	operation_id="listNpcKnowledge",
+)
+async def list_knowledge(game_id: UUID, npc_id: UUID, actor_id: ActorId, session: OperationSession,
+	response: Response) -> list[NpcKnowledgeRead]:
+	response.headers.update(NO_STORE)
+	items = await service.list_knowledge(session, game_id, npc_id, actor_id)
+	return [NpcKnowledgeRead.model_validate(item) for item in items]
+
+
+@router.post(
+	"/{game_id}/npcs/{npc_id}/behaviour/knowledge",
+	response_model=NpcKnowledgeRead,
+	status_code=201,
+	operation_id="addNpcKnowledge",
+	dependencies=WRITE_DEPENDENCIES,
+)
+async def add_knowledge(game_id: UUID, npc_id: UUID, data: NpcKnowledgeCreate, actor_id: ActorId,
+	session: OperationSession, response: Response) -> NpcKnowledgeRead:
+	response.headers.update(NO_STORE)
+
+	async def operation() -> NpcKnowledgeRead:
+		knowledge = await service.add_knowledge(session, game_id, npc_id, actor_id, data)
+		return NpcKnowledgeRead.model_validate(knowledge)
+
+	return await write_operation(session, operation())
+
+
+@router.delete(
+	"/{game_id}/npcs/{npc_id}/behaviour/knowledge/{knowledge_id}",
+	status_code=204,
+	operation_id="deleteNpcKnowledge",
+	dependencies=WRITE_DEPENDENCIES,
+)
+async def delete_knowledge(game_id: UUID, npc_id: UUID, knowledge_id: UUID, actor_id: ActorId,
+	session: OperationSession, response: Response) -> Response:
+	response.headers.update(NO_STORE)
+	await write_operation(session, service.delete_knowledge(session, game_id, npc_id, knowledge_id, actor_id))
+	return Response(status_code=204)
 
 
 @router.post(

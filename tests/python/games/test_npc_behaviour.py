@@ -28,20 +28,27 @@ from backend.app.modules.games.errors import (
     GameStateConflict,
     InvalidGameInput,
 )
-from backend.app.modules.games.models.lobby import Game
+from backend.app.modules.games.models.lobby import Game, Session
 from backend.app.modules.games.models.npc_behaviour import GameNpcBehaviour
+from backend.app.modules.games.models.npc_knowledge import GameNpcKnowledge
 from backend.app.modules.games.schemas.npc_behaviour import (
     NpcBehaviourCreate,
     NpcBehaviourUpdate,
+    NpcKnowledgeCreate,
     NpcStepRead,
     RoutePoint,
 )
 from backend.app.modules.games.services.npc_behaviour_service import (
+    add_knowledge,
     create_behaviour,
     delete_behaviour,
+    delete_knowledge,
     get_behaviour,
     list_behaviours,
+    list_knowledge,
     read_perception,
+    step_automatic,
+    step_automatic_for_session,
     step_behaviour,
     update_behaviour,
 )
@@ -59,6 +66,7 @@ configure_models()
 
 _GAME_SYSTEMS = GameSystem.__table__
 _GAMES = Game.__table__
+_SESSIONS = Session.__table__
 _NPCS = NPC.__table__
 _MAPS = CampaignMap.__table__
 _LAYERS = MapLayer.__table__
@@ -66,6 +74,7 @@ _HEXES = MapHex.__table__
 _SCENES = GameScene.__table__
 _TOKENS = SceneToken.__table__
 _BEHAVIOURS = GameNpcBehaviour.__table__
+_KNOWLEDGE = GameNpcKnowledge.__table__
 
 _GRID_ROWS = 5
 _GRID_COLS = 5
@@ -90,6 +99,22 @@ class NpcBehaviourSchemaTests(unittest.TestCase):
     def test_create_rejects_radius_above_limit(self):
         with self.assertRaises(ValidationError):
             NpcBehaviourCreate(perception_radius=61)
+
+    def test_create_rejects_hearing_above_limit(self):
+        with self.assertRaises(ValidationError):
+            NpcBehaviourCreate(hearing_radius=61)
+
+    def test_knowledge_position_requires_token(self):
+        with self.assertRaises(ValidationError):
+            NpcKnowledgeCreate(kind="target_position")
+
+    def test_knowledge_note_requires_text(self):
+        with self.assertRaises(ValidationError):
+            NpcKnowledgeCreate(kind="note", text="   ")
+
+    def test_knowledge_note_rejects_token(self):
+        with self.assertRaises(ValidationError):
+            NpcKnowledgeCreate(kind="note", text="Заметка", target_token_id=uuid4())
 
     def test_update_rejects_null_mode(self):
         with self.assertRaises(ValidationError):
@@ -315,6 +340,15 @@ class NpcBehaviourTests(PostgresTestCase):
         async with self.sessions() as session:
             behaviour = await create_behaviour(
                 session, self.game_id, self.npc_id, self.master_id, self._payload(**overrides),
+            )
+            await session.commit()
+            return behaviour
+
+    async def _create_manual(self) -> GameNpcBehaviour:
+        async with self.sessions() as session:
+            behaviour = await create_behaviour(
+                session, self.game_id, self.enemy_npc_id, self.master_id,
+                NpcBehaviourCreate(scene_id=self.scene_id, mode="manual", profile="idle"),
             )
             await session.commit()
             return behaviour
@@ -659,5 +693,173 @@ class NpcBehaviourTests(PostgresTestCase):
                         game_id=self.game_id,
                         npc_id=self.npc_id,
                         perception_radius=61,
+                    )
+                )
+
+    # ------------------------------------------------------------------ #
+    #  Слух (ТЗ §6.4)
+    # ------------------------------------------------------------------ #
+
+    async def test_hearing_sense_through_cover(self):
+        await self._create(perception_radius=3, hearing_radius=4)
+        await self._block(1, 0)
+
+        async with self.sessions() as session:
+            perception = await read_perception(session, self.game_id, self.npc_id, self.master_id)
+
+        self.assertTrue(perception.available)
+        self.assertEqual(perception.hearing_radius, 4)
+        self.assertEqual([item.sense for item in perception.tokens], ["hearing"])
+        self.assertEqual(perception.tokens[0].distance, 2)
+
+    async def test_sight_has_priority_over_hearing(self):
+        await self._create(perception_radius=3, hearing_radius=4)
+
+        async with self.sessions() as session:
+            perception = await read_perception(session, self.game_id, self.npc_id, self.master_id)
+
+        self.assertEqual([item.sense for item in perception.tokens], ["sight"])
+
+    async def test_hearing_without_radius_is_silent(self):
+        await self._create(perception_radius=3, hearing_radius=0)
+        await self._block(1, 0)
+
+        async with self.sessions() as session:
+            perception = await read_perception(session, self.game_id, self.npc_id, self.master_id)
+
+        self.assertEqual(perception.tokens, [])
+        self.assertEqual(perception.hearing_radius, 0)
+
+    async def test_guard_alerts_on_heard_intruder(self):
+        await self._create(perception_radius=3, hearing_radius=4)
+        await self._block(1, 0)
+
+        async with self.sessions() as session:
+            result = await step_behaviour(session, self.game_id, self.npc_id, self.master_id)
+
+        self.assertEqual(result["decision"]["reason"], "intruder_heard")
+        self.assertEqual(result["decision"]["sense"], "hearing")
+
+    # ------------------------------------------------------------------ #
+    #  Знания от мастера (ТЗ §6.4)
+    # ------------------------------------------------------------------ #
+
+    async def test_master_position_knowledge_becomes_memory(self):
+        await self._create(perception_radius=1)
+
+        async with self.sessions() as session:
+            knowledge = await add_knowledge(
+                session, self.game_id, self.npc_id, self.master_id,
+                NpcKnowledgeCreate(kind="target_position", target_token_id=self.enemy_token_id),
+            )
+            await session.commit()
+
+        self.assertEqual(knowledge.kind, "target_position")
+        self.assertEqual(knowledge.source, "master")
+        self.assertEqual(knowledge.payload_json["grid_x"], 2)
+
+        async with self.sessions() as session:
+            behaviour = await get_behaviour(session, self.game_id, self.npc_id, self.master_id)
+
+        self.assertEqual(behaviour.last_known_json["source"], "master")
+        self.assertEqual(behaviour.last_known_json["grid_x"], 2)
+        self.assertIsNone(behaviour.target_token_id)
+
+    async def test_master_note_is_listed_and_deleted(self):
+        await self._create()
+
+        async with self.sessions() as session:
+            knowledge = await add_knowledge(
+                session, self.game_id, self.npc_id, self.master_id,
+                NpcKnowledgeCreate(kind="note", text="Слышал шаги у ворот"),
+            )
+            await session.commit()
+
+        async with self.sessions() as session:
+            items = await list_knowledge(session, self.game_id, self.npc_id, self.master_id)
+            self.assertEqual([item.payload_json["text"] for item in items], ["Слышал шаги у ворот"])
+
+            await delete_knowledge(session, self.game_id, self.npc_id, knowledge.id, self.master_id)
+            await session.commit()
+
+        async with self.sessions() as session:
+            self.assertEqual(await list_knowledge(session, self.game_id, self.npc_id, self.master_id), [])
+
+    async def test_knowledge_requires_master(self):
+        await self._create()
+
+        async with self.sessions() as session:
+            with self.assertRaises(GameAccessDenied):
+                await add_knowledge(
+                    session, self.game_id, self.npc_id, self.player_id,
+                    NpcKnowledgeCreate(kind="note", text="Подсказка"),
+                )
+
+            with self.assertRaises(GameAccessDenied):
+                await list_knowledge(session, self.game_id, self.npc_id, self.player_id)
+
+    async def test_knowledge_rejects_foreign_target(self):
+        await self._create()
+
+        async with self.sessions() as session:
+            with self.assertRaises(InvalidGameInput):
+                await add_knowledge(
+                    session, self.game_id, self.npc_id, self.master_id,
+                    NpcKnowledgeCreate(kind="target_position", target_token_id=uuid4()),
+                )
+
+    async def test_knowledge_requires_behaviour(self):
+        async with self.sessions() as session:
+            with self.assertRaises(GameNotFound):
+                await add_knowledge(
+                    session, self.game_id, self.npc_id, self.master_id,
+                    NpcKnowledgeCreate(kind="note", text="Без настройки"),
+                )
+
+    # ------------------------------------------------------------------ #
+    #  Автозапуск шага событием раунда
+    # ------------------------------------------------------------------ #
+
+    async def test_step_automatic_covers_only_automatic_npcs(self):
+        await self._create(profile="guard")
+        await self._create_manual()
+
+        async with self.sessions() as session:
+            steps = await step_automatic(session, self.game_id, self.master_id)
+            await session.commit()
+
+        self.assertEqual([step["status"] for step in steps], ["active"])
+        self.assertEqual(steps[0]["decision"]["action"], "alert")
+
+    async def test_step_automatic_for_session_resolves_game(self):
+        await self._create(profile="guard")
+        session_id = uuid4()
+
+        async with self.engine.begin() as connection:
+            await connection.execute(
+                insert(_SESSIONS).values(id=session_id, game_id=self.game_id, is_active=True)
+            )
+
+        async with self.sessions() as session:
+            steps = await step_automatic_for_session(session, session_id, self.master_id)
+            await session.commit()
+
+        self.assertEqual(len(steps), 1)
+        self.assertEqual(steps[0]["npc_id"], str(self.npc_id))
+
+    async def test_step_automatic_for_missing_session(self):
+        async with self.sessions() as session:
+            with self.assertRaises(GameNotFound):
+                await step_automatic_for_session(session, uuid4(), self.master_id)
+
+    async def test_database_rejects_hearing_above_limit(self):
+        async with self.engine.begin() as connection:
+            with self.assertRaises(IntegrityError):
+                await connection.execute(
+                    insert(_BEHAVIOURS).values(
+                        id=uuid4(),
+                        game_id=self.game_id,
+                        npc_id=self.npc_id,
+                        hearing_radius=61,
                     )
                 )

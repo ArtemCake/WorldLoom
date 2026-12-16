@@ -41,12 +41,43 @@ export const gameStateApi = Object.freeze({
         return requestGameJson(sessionPath(sessionId, 'combat'));
     },
 
-    startCombat(sessionId, combatants) {
+    startCombat(sessionId, combatants, { roundDurationSeconds = null, orderMode = null, orderSort = null } = {}) {
         if (!Array.isArray(combatants)) {
             throw new GameRequestError('Участники боя должны передаваться списком.');
         }
 
-        return requestGameJson(sessionPath(sessionId, 'combat/start'), { method: 'POST', body: combatants });
+        const query = new URLSearchParams();
+
+        if (orderMode !== null) {
+            query.set('order_mode', orderMode);
+        }
+
+        if (orderSort !== null) {
+            if (orderSort !== 'manual' && orderSort !== 'initiative') {
+                throw new GameRequestError('Порядок ходов выбирается из списка: ручной или по инициативе.');
+            }
+
+            query.set('order_sort', orderSort);
+        }
+
+        if (roundDurationSeconds !== null) {
+            if (!Number.isInteger(roundDurationSeconds) || roundDurationSeconds < 1 || roundDurationSeconds > 86400) {
+                throw new GameRequestError('Длительность раунда задаётся целым числом от 1 до 86400 секунд.');
+            }
+
+            query.set('round_duration_seconds', String(roundDurationSeconds));
+        }
+
+        const suffix = query.size ? `?${query.toString()}` : '';
+        return requestGameJson(sessionPath(sessionId, `combat${suffix}`), { method: 'POST', body: { entries: combatants } });
+    },
+
+    setRoundDuration(sessionId, seconds) {
+        if (!Number.isInteger(seconds) || seconds < 1 || seconds > 86400) {
+            throw new GameRequestError('Длительность раунда задаётся целым числом от 1 до 86400 секунд.');
+        }
+
+        return requestGameJson(sessionPath(sessionId, 'combat/round-duration'), { method: 'PATCH', body: { seconds } });
     },
 
     nextTurn(sessionId) {
@@ -55,6 +86,80 @@ export const gameStateApi = Object.freeze({
 
     endCombat(sessionId) {
         return requestGameJson(sessionPath(sessionId, 'combat/end'), { method: 'POST' });
+    },
+
+    listCombatEvents(sessionId, status = null) {
+        const query = new URLSearchParams();
+
+        if (status !== null) {
+            query.set('status', status);
+        }
+
+        const suffix = query.size ? `?${query.toString()}` : '';
+        return requestGameJson(sessionPath(sessionId, `combat/events${suffix}`));
+    },
+
+    createCombatEvent(sessionId, payload) {
+        return requestGameJson(sessionPath(sessionId, 'combat/events'), { method: 'POST', body: payload });
+    },
+
+    decideCombatEvent(sessionId, eventId, payload) {
+        return requestGameJson(
+            sessionPath(sessionId, `combat/events/${encodeId(eventId)}/decision`),
+            { method: 'POST', body: payload }
+        );
+    },
+
+    cancelCombatEvent(sessionId, eventId) {
+        return requestGameJson(sessionPath(sessionId, `combat/events/${encodeId(eventId)}/cancel`), { method: 'POST' });
+    },
+
+    listCombatOutcomes(sessionId, status = null) {
+        const query = new URLSearchParams();
+
+        if (status !== null) {
+            query.set('status', status);
+        }
+
+        const suffix = query.size ? `?${query.toString()}` : '';
+        return requestGameJson(sessionPath(sessionId, `combat/outcomes${suffix}`));
+    },
+
+    createCombatOutcome(sessionId, payload) {
+        return requestGameJson(sessionPath(sessionId, 'combat/outcomes'), { method: 'POST', body: payload });
+    },
+
+    decideCombatOutcome(sessionId, outcomeId, payload) {
+        return requestGameJson(
+            sessionPath(sessionId, `combat/outcomes/${encodeId(outcomeId)}/decision`),
+            { method: 'POST', body: payload }
+        );
+    },
+
+    cancelCombatOutcome(sessionId, outcomeId) {
+        return requestGameJson(sessionPath(sessionId, `combat/outcomes/${encodeId(outcomeId)}/cancel`), { method: 'POST' });
+    },
+
+    listReactions(sessionId, status = null) {
+        const query = new URLSearchParams();
+
+        if (status !== null) {
+            query.set('status', status);
+        }
+
+        const suffix = query.size ? `?${query.toString()}` : '';
+        return requestGameJson(sessionPath(sessionId, `reactions${suffix}`));
+    },
+
+    openReaction(sessionId, payload) {
+        return requestGameJson(sessionPath(sessionId, 'reactions'), { method: 'POST', body: payload });
+    },
+
+    decideReaction(sessionId, windowId, payload) {
+        return requestGameJson(
+            sessionPath(sessionId, `reactions/${encodeId(windowId)}/decision`),
+            { method: 'POST', body: payload }
+        );
     },
 
     rollDice(sessionId, payload, partyId = null) {

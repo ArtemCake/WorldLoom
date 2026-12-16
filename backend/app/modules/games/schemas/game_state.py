@@ -91,7 +91,11 @@ class TokenRead(BaseModel):
 	updated_at: datetime
 
 class TurnOrderCreate(BaseModel):
-	"""Готовый порядок; сервис не рассчитывает и не сортирует инициативу."""
+	"""Участники боя в том порядке, в каком их перечислил мастер.
+
+	Сортировку по инициативе выполняет сервис, когда мастер выбрал расчётный
+	порядок; сама схема порядок не меняет.
+	"""
 
 	model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 

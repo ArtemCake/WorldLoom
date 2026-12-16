@@ -17,7 +17,9 @@ const ACTIONS = new Set([
 ]);
 
 export const MAX_PERCEPTION_RADIUS = 60;
+export const MAX_HEARING_RADIUS = 60;
 export const MAX_ROUTE_POINTS = 100;
+export const MAX_KNOWLEDGE_TEXT = 2000;
 export const MAX_COORDINATE = 1_000_000;
 
 export const NPC_MODE_LABELS = Object.freeze({
@@ -38,6 +40,13 @@ export const NPC_STATUS_LABELS = Object.freeze({
     waiting_master: 'Ждёт мастера'
 });
 
+export const NPC_SENSE_LABELS = Object.freeze({
+    sight: 'видит',
+    hearing: 'слышит'
+});
+
+const SENSE_LABELS = NPC_SENSE_LABELS;
+
 const ACTION_LABELS = Object.freeze({
     idle: 'Без действия',
     alert: 'Тревога: замечен нарушитель',
@@ -55,7 +64,9 @@ const REASON_LABELS = Object.freeze({
     no_grid: 'у сцены нет сетки гексов',
     outside_grid: 'токен НПС вне сетки',
     intruder_perceived: 'замечен чужой токен',
+    intruder_heard: 'услышан шум чужого токена',
     no_intruders: 'чужих токенов не замечено',
+    target_heard: 'цель не видна, но слышна',
     route_active: 'маршрут не пройден',
     route_complete: 'маршрут пройден',
     target_perceived: 'цель на месте',
@@ -166,6 +177,9 @@ export function buildPayload(values, { sceneId, create = false } = {}) {
         perception_radius: readInteger(values, 'perception_radius', {
             min: 0, max: MAX_PERCEPTION_RADIUS, label: 'Радиус восприятия'
         }),
+        hearing_radius: readInteger(values, 'hearing_radius', {
+            min: 0, max: MAX_HEARING_RADIUS, label: 'Радиус слуха'
+        }),
         route
     };
 
@@ -205,7 +219,38 @@ export function validateBehaviour(data, gameId) {
         throw new Error('Сервер вернул недопустимый радиус восприятия.');
     }
 
+    if (!Number.isSafeInteger(data.hearing_radius)
+        || data.hearing_radius < 0 || data.hearing_radius > MAX_HEARING_RADIUS) {
+        data.hearing_radius = 0;
+    }
+
     return data;
+}
+
+/**
+ * Тело запроса знания мастера: позиция цели или заметка.
+ * Позиция требует токен, заметка — текст; смешивать нельзя.
+ */
+export function buildKnowledgePayload({ kind, targetTokenId = '', text = '' }) {
+    if (kind === 'target_position') {
+        if (!isIdentifier(targetTokenId)) {
+            throw new Error('Выберите токен, чью позицию сообщает мастер.');
+        }
+
+        return { kind, target_token_id: targetTokenId };
+    }
+
+    const note = String(text ?? '').trim();
+
+    if (!note) {
+        throw new Error('Текст заметки обязателен.');
+    }
+
+    if (note.length > MAX_KNOWLEDGE_TEXT) {
+        throw new Error(`Заметка длиннее ${MAX_KNOWLEDGE_TEXT} символов.`);
+    }
+
+    return { kind: 'note', text: note };
 }
 
 export function validatePerception(data) {
@@ -261,8 +306,9 @@ export function describePerception(perception) {
         const name = typeof token.display_name === 'string' && token.display_name.trim()
             ? token.display_name.trim()
             : 'Токен без названия';
+        const sense = SENSE_LABELS[token.sense] ?? SENSE_LABELS.sight;
 
-        return `${name} (${token.grid_x},${token.grid_y}) — ${token.distance} гекс.`;
+        return `${name} (${token.grid_x},${token.grid_y}) — ${token.distance} гекс., ${sense}.`;
     });
 
     return `Восприятие доступно: замечено ${tokens.length}. ${names.join(' ')}`;

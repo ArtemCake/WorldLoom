@@ -25,16 +25,18 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload
 
 from backend.app.modules.catalog.models.worldbuilding import NPC
 from backend.app.modules.games import errors
-from backend.app.modules.games.models.lobby import Game
+from backend.app.modules.games.models.lobby import Game, Session as GameSession
 from backend.app.modules.games.models.npc_behaviour import GameNpcBehaviour
-from backend.app.modules.games.schemas.npc_behaviour import (NpcBehaviourCreate,
-	NpcBehaviourUpdate, NpcPerceivedToken, NpcPerceptionRead)
+from backend.app.modules.games.models.npc_knowledge import GameNpcKnowledge
+from backend.app.modules.games.schemas.npc_behaviour import (MAX_KNOWLEDGE_PER_NPC,
+	NpcBehaviourCreate, NpcBehaviourUpdate, NpcKnowledgeCreate, NpcPerceivedToken,
+	NpcPerceptionRead)
 from backend.app.modules.games.services import game_state_access as access
 from backend.app.modules.maps.errors import MapStateConflict
 from backend.app.modules.maps.geometry.hex_geometry import (VisibilityCell, axial_distance,
@@ -61,7 +63,12 @@ class _SceneContext:
 
 @dataclass(frozen=True)
 class _Perception:
-	"""Собственное восприятие НПС: только его токены, его радиус, его обзор."""
+	"""Собственное восприятие НПС: его зрение, слух, радиусы и обзор.
+
+	``senses`` идёт параллельно ``tokens``: "sight" для увиденного, "hearing"
+	для услышанного. Услышанный токен сообщает только направление шума, его
+	состояние НПС не получает.
+	"""
 
 	available: bool
 	reason: str | None
@@ -70,6 +77,8 @@ class _Perception:
 	radius: int
 	tokens: tuple[SceneToken, ...]
 	distances: tuple[int, ...]
+	senses: tuple[str, ...] = ()
+	hearing_radius: int = 0
 
 
 async def _require_master(session: AsyncSession, game_id: UUID, actor_id: UUID, *, lock: bool = False) -> Game:
@@ -207,19 +216,23 @@ async def _perceive(session: AsyncSession, behaviour: GameNpcBehaviour) -> _Perc
 	Чужие токены и чужие радиусы обзора не используются: НПС не получает
 	полного состояния игры. Возвращает только публичные поля снимка.
 	"""
+	radius = behaviour.perception_radius
+	hearing = behaviour.hearing_radius
+
+	if isinstance(radius, bool) or not isinstance(radius, int) or radius < 0:
+		raise errors.InvalidGameInput("Радиус зрения НПС задан неверно")
+
+	if isinstance(hearing, bool) or not isinstance(hearing, int) or hearing < 0:
+		raise errors.InvalidGameInput("Радиус слуха НПС задан неверно")
+
 	if behaviour.scene_id is None:
-		return _Perception(False, "not_placed", None, None, behaviour.perception_radius, (), ())
+		return _Perception(False, "not_placed", None, None, radius, (), (), (), hearing)
 
 	tokens = await _scene_tokens(session, behaviour.scene_id)
 	npc_token = _npc_token(tokens, behaviour.npc_id)
 
 	if npc_token is None:
-		return _Perception(False, "not_placed", behaviour.scene_id, None, behaviour.perception_radius, (), ())
-
-	radius = behaviour.perception_radius
-
-	if isinstance(radius, bool) or not isinstance(radius, int) or radius < 0:
-		raise errors.InvalidGameInput("Радиус зрения НПС задан неверно")
+		return _Perception(False, "not_placed", behaviour.scene_id, None, radius, (), (), (), hearing)
 
 	try:
 		context = await _load_context(session, behaviour)
@@ -232,31 +245,43 @@ async def _perceive(session: AsyncSession, behaviour: GameNpcBehaviour) -> _Perc
 		raise errors.GameStateConflict(str(exc)) from exc
 
 	if not cells:
-		return _Perception(False, "no_grid", behaviour.scene_id, npc_token, radius, (), ())
+		return _Perception(False, "no_grid", behaviour.scene_id, npc_token, radius, (), (), (), hearing)
 
 	settings = context.settings
 	origin = offset_to_axial_oddr(npc_token.grid_x, npc_token.grid_y)
 
 	if origin not in cells:
-		return _Perception(False, "outside_grid", behaviour.scene_id, npc_token, radius, (), ())
+		return _Perception(False, "outside_grid", behaviour.scene_id, npc_token, radius, (), (), (), hearing)
 
 	found: list[SceneToken] = []
 	distances: list[int] = []
+	senses: list[str] = []
 
 	for token in tokens:
 		if token.id == npc_token.id:
 			continue
 
+		coordinate = offset_to_axial_oddr(token.grid_x, token.grid_y)
 		span = _axial_distance_or_none(
-			origin, offset_to_axial_oddr(token.grid_x, token.grid_y), cells, radius,
+			origin, coordinate, cells, radius,
 			settings.line_of_sight, settings.use_elevation,
 		)
 
-		if span is None:
-			continue
+		if span is not None:
+			found.append(token)
+			distances.append(span)
+			senses.append("sight")
+		elif hearing > 0:
+			# Слух не проверяет линию видимости и не раскрывает состояние:
+			# НПС узнаёт только, что рядом шумят, и на каком расстоянии.
+			heard = axial_distance(origin, coordinate) if coordinate in cells else None
 
-		found.append(token)
-		distances.append(span)
+			if heard is None or heard > hearing:
+				continue
+
+			found.append(token)
+			distances.append(heard)
+			senses.append("hearing")
 
 		if len(found) >= MAX_PERCEIVED_TOKENS:
 			break
@@ -269,6 +294,8 @@ async def _perceive(session: AsyncSession, behaviour: GameNpcBehaviour) -> _Perc
 		radius,
 		tuple(found),
 		tuple(distances),
+		tuple(senses),
+		hearing,
 	)
 
 
@@ -298,6 +325,7 @@ def _perception_view(perception: _Perception) -> NpcPerceptionRead:
 			scene_id=perception.scene_id,
 			npc_token_id=perception.npc_token.id if perception.npc_token is not None else None,
 			radius=perception.radius,
+			hearing_radius=perception.hearing_radius,
 		)
 
 	tokens = [
@@ -307,16 +335,28 @@ def _perception_view(perception: _Perception) -> NpcPerceptionRead:
 			grid_x=token.grid_x,
 			grid_y=token.grid_y,
 			distance=distance,
+			sense=sense,
 		)
-		for token, distance in zip(perception.tokens, perception.distances, strict=True)
+		for token, distance, sense in zip(
+			perception.tokens, perception.distances, _senses(perception), strict=True,
+		)
 	]
 	return NpcPerceptionRead(
 		available=True,
 		scene_id=perception.scene_id,
 		npc_token_id=perception.npc_token.id if perception.npc_token is not None else None,
 		radius=perception.radius,
+		hearing_radius=perception.hearing_radius,
 		tokens=tokens,
 	)
+
+
+def _senses(perception: _Perception) -> tuple[str, ...]:
+	"""Ощущения по токенам; при отсутствии разметки всё считается зрением."""
+	if len(perception.senses) == len(perception.tokens):
+		return perception.senses
+
+	return ("sight",) * len(perception.tokens)
 
 
 def _route_points(behaviour: GameNpcBehaviour) -> list[tuple[int, int]]:
@@ -351,11 +391,26 @@ def _decision(action: str, reason: str, **extra: object) -> dict:
 
 def _step_for_profile(behaviour: GameNpcBehaviour, perception: _Perception) -> tuple[str, dict]:
 	"""Решение автоматики по профилю; запасное поведение — idle или ожидание."""
-	known_ids = {token.id for token in perception.tokens}
+	senses = _senses(perception)
+	sighted = {
+		token.id for token, sense in zip(perception.tokens, senses, strict=True)
+		if sense == "sight"
+	}
+	heard = {
+		token.id for token, sense in zip(perception.tokens, senses, strict=True)
+		if sense == "hearing"
+	}
 	target = behaviour.target_token_id
-	target_seen = target is not None and target in known_ids
+	target_seen = target is not None and target in sighted
+	target_heard = target is not None and target in heard
 
 	if target is not None and not target_seen:
+		if target_heard:
+			# Слышно, но не видно: идём на шум, не зная состояния цели.
+			return "target_lost", _decision(
+				"search_last_known", "target_heard", target_token_id=target,
+			)
+
 		# Цель потеряна: память сохраняется, движение — к последней известной точке.
 		if behaviour.last_known_json is not None:
 			return "target_lost", _decision(
@@ -374,7 +429,12 @@ def _step_for_profile(behaviour: GameNpcBehaviour, perception: _Perception) -> t
 
 	if behaviour.profile == "guard":
 		if perception.tokens:
-			return "active", _decision("alert", "intruder_perceived", target_token_id=perception.tokens[0].id)
+			first, sense = perception.tokens[0], senses[0]
+
+			return "active", _decision(
+				"alert", "intruder_heard" if sense == "hearing" else "intruder_perceived",
+				target_token_id=first.id, sense=sense,
+			)
 
 		return "active", _decision("hold_position", "no_intruders")
 
@@ -388,7 +448,12 @@ def _step_for_profile(behaviour: GameNpcBehaviour, perception: _Perception) -> t
 			return "active", _decision("idle", "fallback_no_route")
 
 		if perception.tokens:
-			return "active", _decision("alert", "intruder_perceived", target_token_id=perception.tokens[0].id)
+			first, sense = perception.tokens[0], senses[0]
+
+			return "active", _decision(
+				"alert", "intruder_heard" if sense == "hearing" else "intruder_perceived",
+				target_token_id=first.id, sense=sense,
+			)
 
 		for point in route:
 			if point != current:
@@ -449,6 +514,7 @@ async def create_behaviour(session: AsyncSession, game_id: UUID, npc_id: UUID, a
 		mode=data.mode,
 		profile=data.profile,
 		perception_radius=data.perception_radius,
+		hearing_radius=data.hearing_radius,
 		route_json=[point.model_dump() for point in data.route],
 		target_token_id=data.target_token_id,
 		status="waiting_master" if data.mode == "manual" else "active",
@@ -578,18 +644,177 @@ async def step_behaviour(session: AsyncSession, game_id: UUID, npc_id: UUID, act
 
 
 def _remember_target(behaviour: GameNpcBehaviour, perception: _Perception, decision: dict) -> dict | None:
-	"""Память НПС: последняя известная позиция цели, только своё восприятие."""
+	"""Память НПС: последняя известная позиция цели, только своё восприятие.
+
+	Запоминается только увиденное: услышанный шум даёт приблизительную
+	дальность и не заменяет точную память о позиции.
+	"""
 	if decision.get("action") != "follow" or behaviour.target_token_id is None:
 		return behaviour.last_known_json
 
-	for token, distance in zip(perception.tokens, perception.distances, strict=True):
-		if token.id == behaviour.target_token_id:
-			return {
-				"token_id": str(token.id),
-				"grid_x": token.grid_x,
-				"grid_y": token.grid_y,
-				"distance": distance,
-				"observed_at": datetime.now(timezone.utc).isoformat(),
-			}
+	for token, distance, sense in zip(
+		perception.tokens, perception.distances, _senses(perception), strict=True,
+	):
+		if token.id != behaviour.target_token_id or sense != "sight":
+			continue
+
+		return {
+			"token_id": str(token.id),
+			"grid_x": token.grid_x,
+			"grid_y": token.grid_y,
+			"distance": distance,
+			"source": "sight",
+			"observed_at": datetime.now(timezone.utc).isoformat(),
+		}
 
 	return behaviour.last_known_json
+
+
+async def add_knowledge(session: AsyncSession, game_id: UUID, npc_id: UUID, actor_id: UUID,
+	data: NpcKnowledgeCreate) -> GameNpcKnowledge:
+	"""Мастер передаёт НПС знание: раскрытую позицию цели или заметку.
+
+	Знание не расширяет восприятие: оно кладётся в память как последняя
+	известная позиция с явным источником, а текстовые заметки остаются
+	отдельным списком для разбора решений.
+	"""
+	await _require_master(session, game_id, actor_id, lock=True)
+	behaviour = await _get_behaviour(session, game_id, npc_id, lock=True)
+
+	if behaviour is None:
+		raise errors.GameNotFound("Поведение НПС не настроено")
+
+	count = (
+		await session.execute(
+			select(func.count())
+			.select_from(GameNpcKnowledge)
+			.where(GameNpcKnowledge.game_id == game_id, GameNpcKnowledge.npc_id == npc_id)
+		)
+	).scalar_one()
+
+	if count >= MAX_KNOWLEDGE_PER_NPC:
+		raise errors.GameStateConflict("Достигнут предел знаний НПС")
+
+	payload: dict = {}
+
+	if data.kind == "target_position":
+		token = (
+			await session.execute(
+				select(SceneToken).where(
+					SceneToken.id == data.target_token_id,
+					SceneToken.scene_id == behaviour.scene_id,
+				)
+			)
+		).scalar_one_or_none()
+
+		if token is None:
+			raise errors.InvalidGameInput("Цель не найдена в сцене НПС")
+
+		payload = {
+			"token_id": str(token.id),
+			"grid_x": token.grid_x,
+			"grid_y": token.grid_y,
+			"scene_id": str(behaviour.scene_id),
+		}
+		# Раскрытая позиция становится памятью, но не заменяет цель автоматики.
+		behaviour.last_known_json = {
+			**payload,
+			"source": "master",
+			"observed_at": datetime.now(timezone.utc).isoformat(),
+		}
+	else:
+		payload = {"text": data.text}
+
+	knowledge = GameNpcKnowledge(
+		game_id=game_id,
+		npc_id=npc_id,
+		source="master",
+		kind=data.kind,
+		payload_json=payload,
+		created_by=actor_id,
+	)
+	session.add(knowledge)
+	await session.flush()
+	await session.refresh(knowledge)
+	return knowledge
+
+
+async def list_knowledge(session: AsyncSession, game_id: UUID, npc_id: UUID, actor_id: UUID) -> list[GameNpcKnowledge]:
+	"""Список знаний НПС; читает только мастер игры."""
+	await _require_master(session, game_id, actor_id)
+	result = await session.execute(
+		select(GameNpcKnowledge)
+		.where(GameNpcKnowledge.game_id == game_id, GameNpcKnowledge.npc_id == npc_id)
+		.options(lazyload("*"))
+		.order_by(GameNpcKnowledge.created_at.desc(), GameNpcKnowledge.id)
+	)
+	return list(result.scalars().all())
+
+
+async def step_automatic(session: AsyncSession, game_id: UUID, actor_id: UUID) -> list[dict]:
+	"""Шаг всех автоматических НПС игры: событие раунда двигает их решения.
+
+	Автоматика по-прежнему не перемещает фишки: она фиксирует решение и
+	память, а перемещение применяет мастер. Ручные НПС не трогаются.
+	"""
+	await _require_master(session, game_id, actor_id, lock=True)
+	result = await session.execute(
+		select(GameNpcBehaviour)
+		.where(GameNpcBehaviour.game_id == game_id, GameNpcBehaviour.mode == "automatic")
+		.options(lazyload("*"))
+		.order_by(GameNpcBehaviour.npc_id)
+	)
+	steps: list[dict] = []
+
+	for behaviour in result.scalars().all():
+		perception = await _perceive(session, behaviour)
+
+		if not perception.available:
+			status = "waiting_master"
+			decision = _decision("wait_master", perception.reason or "no_perception")
+		else:
+			status, decision = _step_for_profile(behaviour, perception)
+
+		behaviour.status = status
+		behaviour.last_decision_json = decision
+		behaviour.last_known_json = _remember_target(behaviour, perception, decision)
+		steps.append({"npc_id": str(behaviour.npc_id), "status": status, "decision": decision})
+
+	await session.flush()
+	return steps
+
+
+async def step_automatic_for_session(session: AsyncSession, session_id: UUID, actor_id: UUID) -> list[dict]:
+	"""Шаг автоматических НПС игры, к которой относится сессия (событие раунда)."""
+	game_id = (
+		await session.execute(select(GameSession.game_id).where(GameSession.id == session_id))
+	).scalar_one_or_none()
+
+	if game_id is None:
+		raise errors.GameNotFound("Сессия не найдена")
+
+	return await step_automatic(session, game_id, actor_id)
+
+
+async def delete_knowledge(session: AsyncSession, game_id: UUID, npc_id: UUID,
+	knowledge_id: UUID, actor_id: UUID) -> None:
+	"""Удалить знание может только мастер игры."""
+	await _require_master(session, game_id, actor_id, lock=True)
+	knowledge = (
+		await session.execute(
+			select(GameNpcKnowledge)
+			.where(
+				GameNpcKnowledge.id == knowledge_id,
+				GameNpcKnowledge.game_id == game_id,
+				GameNpcKnowledge.npc_id == npc_id,
+			)
+			.options(lazyload("*"))
+			.with_for_update()
+		)
+	).scalar_one_or_none()
+
+	if knowledge is None:
+		raise errors.GameNotFound("Знание НПС не найдено")
+
+	await session.delete(knowledge)
+	await session.flush()

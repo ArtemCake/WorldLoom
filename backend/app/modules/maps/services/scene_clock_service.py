@@ -20,10 +20,13 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import lazyload
 
+from backend.app.modules.characters.models import CharacterSheet
+from backend.app.modules.characters.services import effect_service
 from backend.app.modules.games.models.lobby import InitiativeTracker
 from backend.app.modules.maps import errors
-from backend.app.modules.maps.map_scene_models import SCENE_CLOCK_MAX_SECONDS, GameScene, SceneClock
+from backend.app.modules.maps.map_scene_models import SCENE_CLOCK_MAX_SECONDS, GameScene, SceneClock, SceneToken
 from backend.app.modules.maps.scene_schemas import SceneClockAdvance, SceneClockSet
 from backend.app.modules.maps.services import scene_service
 
@@ -81,6 +84,40 @@ async def _lock_clock(session: AsyncSession, scene_id: UUID) -> SceneClock:
 	).scalar_one()
 
 
+async def _tick_scene_effects(session: AsyncSession, scene_id: UUID, seconds: int) -> None:
+	"""Течение игрового времени сцены: сдвинуть длительность эффектов (§6.4).
+
+	Цели — игровые листы токенов этой сцены. Чужие листы и листы других
+	сцен не затрагиваются: время каждой сцены независимо. Пропавший лист
+	пропускается, лист с несколькими токенами тикает один раз.
+	"""
+	sheet_ids = set(
+		(
+			await session.execute(
+				select(SceneToken.character_sheet_id)
+				.where(
+					SceneToken.scene_id == scene_id,
+					SceneToken.character_sheet_id.is_not(None),
+				)
+			)
+		).scalars().all()
+	)
+
+	if not sheet_ids:
+		return
+
+	sheets = (
+		await session.execute(
+			select(CharacterSheet)
+			.where(CharacterSheet.id.in_(sheet_ids))
+			.options(lazyload("*"))
+		)
+	).scalars().all()
+
+	for sheet in sheets:
+		await effect_service.tick_game_time(session, sheet, seconds)
+
+
 async def advance_scene_clock(session: AsyncSession, scene_id: UUID, actor_id: UUID,
 		data: SceneClockAdvance, map_id: UUID | None = None) -> SceneClock:
 	"""Продвинуть время сцены на длительность действия."""
@@ -96,6 +133,10 @@ async def advance_scene_clock(session: AsyncSession, scene_id: UUID, actor_id: U
 
 	if total > SCENE_CLOCK_MAX_SECONDS:
 		raise errors.MapStateConflict("Достигнут предел хранения игрового времени сцены")
+
+	# Эффекты двигаются до изменения шкалы: тик требует сессии без
+	# ожидающих ORM-изменений.
+	await _tick_scene_effects(session, scene_id, data.seconds)
 
 	clock.elapsed_seconds = total
 	clock.last_reason = data.reason

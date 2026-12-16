@@ -13,6 +13,21 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 OrderMode = Literal["sequential", "grouped", "simultaneous"]
 ReactionMode = Literal["manual", "automatic"]
 
+#: Кто расставляет участников (ТЗ §6.4): ``manual`` — мастер перечисляет
+#: порядок сам, ``initiative`` — сервер сортирует по убыванию инициативы.
+OrderSort = Literal["manual", "initiative"]
+ORDER_SORTS = ("manual", "initiative")
+
+#: События правил, запускающие бой (ТЗ §6.4): нападение и обнаружение после
+#: провала скрытности.
+CombatEventCode = Literal["attack", "stealth_failed"]
+CombatEventStatus = Literal["pending", "started", "declined", "cancelled"]
+
+#: Исходы стороны, завершающие бой по правилам (ТЗ §6.4): нейтрализация,
+#: сдача и побег стороны.
+CombatOutcomeCode = Literal["neutralized", "surrender", "fled"]
+CombatOutcomeStatus = Literal["pending", "applied", "declined", "cancelled"]
+
 
 class ReactionWindowCreate(BaseModel):
     """Подача реакции: ручная ждёт решения, автоматическая несёт готовое."""
@@ -54,9 +69,75 @@ class CombatantAdd(BaseModel):
     position: int | None = Field(default=None, ge=0, le=1000)
 
 
+class RoundDurationIn(BaseModel):
+    """Длительность раунда: срок задаёт мастер, а не система по умолчанию.
+
+    ТЗ §6.4: длительность раунда задаётся правилами, а мастер может вручную
+    скорректировать срок. Предел 86400 секунд — сутки игрового времени.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    seconds: int = Field(ge=1, le=86400)
+
+
 class TurnOrderReplace(BaseModel):
     """Замена порядка ходов мастером (вмешательство мастера по ТЗ §6.4)."""
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     entries: list[dict[str, JsonValue]] = Field(min_length=1, max_length=1000)
+
+
+class CombatEventCreate(BaseModel):
+    """Заявление события правил, запускающего бой (ТЗ §6.4).
+
+    Событие лишь фиксирует причину и предлагает состав: бой начнётся после
+    того, как мастер подтвердит состав.
+    """
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    event_code: CombatEventCode
+    note: str | None = Field(default=None, max_length=500)
+    order_mode: OrderMode = "sequential"
+    order_sort: OrderSort = "manual"
+    round_duration_seconds: int | None = Field(default=None, ge=1, le=86400)
+    proposed_order: list[dict[str, JsonValue]] | None = Field(default=None, min_length=1, max_length=1000)
+
+
+class CombatEventDecision(BaseModel):
+    """Решение мастера по событию правил (ТЗ §6.4).
+
+    Подтверждая событие, мастер подтверждает состав боя: если ``combatants``
+    не передан, берётся состав, предложенный событием.
+    """
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    accepted: bool
+    combatants: list[dict[str, JsonValue]] | None = Field(default=None, min_length=1, max_length=1000)
+    order_mode: OrderMode | None = None
+    order_sort: OrderSort | None = None
+    round_duration_seconds: int | None = Field(default=None, ge=1, le=86400)
+
+
+class CombatOutcomeCreate(BaseModel):
+    """Заявление исхода стороны, завершающего бой по правилам (ТЗ §6.4).
+
+    Сторона — имя участника или группа очереди ходов; исход применяет мастер.
+    """
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    side_key: str = Field(min_length=1, max_length=100)
+    outcome_code: CombatOutcomeCode
+    note: str | None = Field(default=None, max_length=500)
+
+
+class CombatOutcomeDecision(BaseModel):
+    """Решение мастера по исходу стороны: подтверждение завершает бой."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    accepted: bool

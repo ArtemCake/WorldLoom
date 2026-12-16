@@ -97,6 +97,9 @@ class EffectInstanceRead(EffectModel):
     application_key: UUID | None
     duration_value: int | None
     duration_unit: str | None
+    rounds_elapsed: int = 0
+    turns_elapsed: int = 0
+    game_seconds_elapsed: int = 0
     started_event: str | None
     started_at: datetime
     ended_at: datetime | None

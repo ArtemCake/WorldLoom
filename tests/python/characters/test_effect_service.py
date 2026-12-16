@@ -452,6 +452,125 @@ class EffectServicePostgreSQLTests(PostgresTestCase):
 		self.assertEqual(len(read.items), 2)
 		self.assertEqual({item.status for item in read.items}, {"active", "withdrawn"})
 
+	# ---------- Событие раунда (ТЗ §6.4, ПР-17) ----------
+
+	async def test_tick_advances_round_counter(self):
+		cid = await self.new_target()
+		instance = await self.apply(cid, source_type="effect", modifiers=[mod("strength", 2)])
+
+		await self.call(effects.tick_rounds, cid)
+		read = await self.call(effects.read_effect_instances, cid)
+
+		self.assertEqual(read.items[0].rounds_elapsed, 1)
+		self.assertEqual(read.items[0].status, "active")
+		self.assertEqual(instance.status, "active")
+
+	async def test_tick_withdraws_exhausted_round_duration(self):
+		cid = await self.new_target()
+		await self.apply(
+			cid, source_type="effect", modifiers=[mod("strength", 2)],
+			duration_value=2, duration_unit="rounds",
+		)
+
+		await self.call(effects.tick_rounds, cid)
+		still = await self.call(effects.read_effect_instances, cid)
+		self.assertEqual(still.items[0].status, "active")
+
+		await self.call(effects.tick_rounds, cid)
+		expired = await self.call(effects.read_effect_instances, cid)
+
+		self.assertEqual(expired.items[0].status, "withdrawn")
+		self.assertEqual(expired.items[0].rounds_elapsed, 2)
+		self.assertIn(
+			("withdraw", "withdrawn"),
+			[(reason, after) for _, reason, after in await self.journal(cid)],
+		)
+
+	async def test_tick_leaves_other_duration_units(self):
+		cid = await self.new_target()
+		await self.apply(
+			cid, source_type="effect", modifiers=[mod("strength", 2)],
+			duration_value=1, duration_unit="minutes",
+		)
+
+		await self.call(effects.tick_rounds, cid)
+		read = await self.call(effects.read_effect_instances, cid)
+
+		self.assertEqual(read.items[0].status, "active")
+		self.assertEqual(read.items[0].rounds_elapsed, 1)
+
+	async def test_tick_without_duration_only_counts(self):
+		cid = await self.new_target()
+		await self.apply(cid, source_type="effect", modifiers=[mod("strength", 2)])
+
+		for _ in range(3):
+			await self.call(effects.tick_rounds, cid)
+
+		read = await self.call(effects.read_effect_instances, cid)
+		self.assertEqual(read.items[0].status, "active")
+		self.assertEqual(read.items[0].rounds_elapsed, 3)
+
+	async def test_tick_withdraws_listed_round_end_event(self):
+		cid = await self.new_target()
+		await self.apply(
+			cid, source_type="effect", modifiers=[mod("strength", 2)],
+			end_events=["round_end"],
+		)
+
+		await self.call(effects.tick_rounds, cid, "round_end")
+		read = await self.call(effects.read_effect_instances, cid)
+
+		self.assertEqual(read.items[0].status, "withdrawn")
+
+	async def test_tick_skips_withdrawn_instance(self):
+		cid = await self.new_target()
+		instance = await self.apply(
+			cid, source_type="effect", modifiers=[mod("strength", 2)],
+			duration_value=1, duration_unit="rounds",
+		)
+		await self.call(effects.withdraw_effect, cid, instance.id)
+		await self.call(effects.tick_rounds, cid)
+
+		read = await self.call(effects.read_effect_instances, cid)
+		self.assertEqual(read.items[0].status, "withdrawn")
+		self.assertEqual(read.items[0].rounds_elapsed, 0)
+
+
+	# ---------- Игровое время (ТЗ §6.4, ПР-17) ----------
+
+	async def test_game_time_advances_counter_and_expires_minutes(self):
+		cid = await self.new_target()
+		await self.apply(
+			cid, source_type="effect", modifiers=[mod("strength", 2)],
+			duration_value=1, duration_unit="minutes",
+		)
+
+		await self.call(effects.tick_game_time, cid, 30)
+		still = await self.call(effects.read_effect_instances, cid)
+		self.assertEqual(still.items[0].status, "active")
+		self.assertEqual(still.items[0].game_seconds_elapsed, 30)
+
+		await self.call(effects.tick_game_time, cid, 30)
+		expired = await self.call(effects.read_effect_instances, cid)
+		self.assertEqual(expired.items[0].status, "withdrawn")
+		self.assertEqual(expired.items[0].game_seconds_elapsed, 60)
+
+	async def test_game_time_leaves_round_duration(self):
+		cid = await self.new_target()
+		await self.apply(
+			cid, source_type="effect", modifiers=[mod("strength", 2)],
+			duration_value=1, duration_unit="rounds",
+		)
+
+		await self.call(effects.tick_game_time, cid, 3600)
+		read = await self.call(effects.read_effect_instances, cid)
+		self.assertEqual(read.items[0].status, "active")
+		self.assertEqual(read.items[0].game_seconds_elapsed, 3600)
+
+	async def test_game_time_rejects_negative_seconds(self):
+		cid = await self.new_target()
+		with self.assertRaises(InvalidCharacterStateChange):
+			await self.call(effects.tick_game_time, cid, -1)
 
 if __name__ == "__main__":
 	unittest.main()

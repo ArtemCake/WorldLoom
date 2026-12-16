@@ -2,6 +2,7 @@
 
 import { npcBehaviourApi } from './npc-behaviour-api.js';
 import {
+    buildKnowledgePayload,
     buildPayload,
     describeDecision,
     describePerception,
@@ -83,10 +84,20 @@ function initPanel(root) {
     const empty = root.querySelector('[data-npc-behaviour-empty]');
     const table = root.querySelector('[data-npc-behaviour-table]');
     const body = root.querySelector('[data-npc-behaviour-body]');
+    const knowledgeForm = root.querySelector('[data-npc-behaviour-knowledge]');
+    const knowledgeKind = root.querySelector('[data-npc-behaviour-knowledge-kind]');
+    const knowledgeText = root.querySelector('[data-npc-behaviour-knowledge-text-field]');
+    const knowledgeTarget = root.querySelector('[data-npc-behaviour-knowledge-target-field]');
+    const knowledgeTargetSelect = root.querySelector('[data-npc-behaviour-knowledge-target]');
+    const knowledgeEmpty = root.querySelector('[data-npc-behaviour-knowledge-empty]');
+    const knowledgeTable = root.querySelector('[data-npc-behaviour-knowledge-table]');
+    const knowledgeBody = root.querySelector('[data-npc-behaviour-knowledge-body]');
 
     if (!gameId || !message || !refresh || !form || !fieldset || !mapSelect || !sceneSelect
         || !npcSelect || !targetSelect || !saveButton || !stepButton || !perceptionButton
-        || !deleteButton || !result || !empty || !table || !body) {
+        || !deleteButton || !result || !empty || !table || !body
+        || !knowledgeForm || !knowledgeKind || !knowledgeText || !knowledgeTarget
+        || !knowledgeTargetSelect || !knowledgeEmpty || !knowledgeTable || !knowledgeBody) {
         return;
     }
 
@@ -101,6 +112,7 @@ function initPanel(root) {
         scenes: [],
         tokens: [],
         behaviours: new Map(),
+        knowledge: [],
         busy: false,
         disposed: false
     };
@@ -120,6 +132,9 @@ function initPanel(root) {
         stepButton.disabled = disabled;
         perceptionButton.disabled = disabled;
         deleteButton.disabled = disabled || !currentBehaviour();
+        knowledgeForm.querySelectorAll('input, select, textarea, button').forEach((control) => {
+            control.disabled = disabled || !currentBehaviour();
+        });
     }
 
     function currentNpcId() {
@@ -140,6 +155,7 @@ function initPanel(root) {
         form.elements.mode.value = behaviour.mode;
         form.elements.profile.value = behaviour.profile;
         form.elements.perception_radius.value = String(behaviour.perception_radius);
+        form.elements.hearing_radius.value = String(behaviour.hearing_radius ?? 0);
         form.elements.route.value = formatRoute(behaviour.route_json);
 
         const targetId = behaviour.target_token_id ?? '';
@@ -166,6 +182,7 @@ function initPanel(root) {
         form.elements.mode.value = 'manual';
         form.elements.profile.value = 'idle';
         form.elements.perception_radius.value = '6';
+        form.elements.hearing_radius.value = '0';
         form.elements.route.value = '';
         form.elements.target_token_id.value = '';
         clearBox.checked = false;
@@ -200,6 +217,7 @@ function initPanel(root) {
 
         fillSelect(npcSelect, [], 'НПС не выбран');
         fillSelect(targetSelect, [], 'Цель не выбрана');
+        fillSelect(knowledgeTargetSelect, [], 'Токен не выбран');
 
         if (!mapId || !sceneId) return;
 
@@ -220,6 +238,11 @@ function initPanel(root) {
             value: token.id,
             label: tokenLabel(token)
         })), 'Цель не выбрана');
+
+        fillSelect(knowledgeTargetSelect, state.tokens.map((token) => ({
+            value: token.id,
+            label: tokenLabel(token)
+        })), 'Токен не выбран');
     }
 
     function renderTable() {
@@ -241,7 +264,7 @@ function initPanel(root) {
             status.textContent = describeStatus(behaviour.status);
 
             const radius = document.createElement('td');
-            radius.textContent = String(behaviour.perception_radius);
+            radius.textContent = `${behaviour.perception_radius} / ${behaviour.hearing_radius ?? 0}`;
 
             const route = document.createElement('td');
             route.textContent = formatRoute(behaviour.route_json) || '—';
@@ -280,6 +303,133 @@ function initPanel(root) {
         );
 
         renderTable();
+
+        if (!currentNpcId() || !state.behaviours.has(currentNpcId())) {
+            state.knowledge = [];
+            renderKnowledge();
+        }
+    }
+
+    function renderKnowledge() {
+        const fragment = document.createDocumentFragment();
+
+        for (const item of state.knowledge) {
+            const row = document.createElement('tr');
+
+            const kind = document.createElement('td');
+            kind.textContent = item.kind === 'target_position' ? 'Позиция цели' : 'Заметка';
+
+            const content = document.createElement('td');
+            const payload = item.payload_json ?? {};
+
+            content.textContent = item.kind === 'target_position'
+                ? `Токен ${shortId(payload.token_id)} на (${payload.grid_x},${payload.grid_y})`
+                : String(payload.text ?? '—');
+
+            const actions = document.createElement('td');
+            const remove = document.createElement('button');
+
+            remove.type = 'button';
+            remove.className = 'btn btn-danger';
+            remove.textContent = 'Удалить';
+            remove.addEventListener('click', () => void removeKnowledge(item.id), options);
+
+            actions.append(remove);
+            row.append(kind, content, actions);
+            fragment.append(row);
+        }
+
+        knowledgeBody.replaceChildren(fragment);
+        knowledgeTable.hidden = state.knowledge.length === 0;
+        knowledgeEmpty.hidden = state.knowledge.length !== 0;
+    }
+
+    async function loadKnowledge() {
+        const npcId = currentNpcId();
+
+        state.knowledge = [];
+
+        if (!npcId || !state.behaviours.has(npcId)) {
+            renderKnowledge();
+
+            return;
+        }
+
+        const items = await npcBehaviourApi.listKnowledge(gameId, npcId);
+
+        if (!isActive()) return;
+
+        state.knowledge = Array.isArray(items) ? items : [];
+        renderKnowledge();
+    }
+
+    function syncKnowledgeFields() {
+        const position = knowledgeKind.value === 'target_position';
+
+        knowledgeText.hidden = position;
+        knowledgeTarget.hidden = !position;
+        knowledgeTargetSelect.disabled = !position;
+    }
+
+    async function saveKnowledge() {
+        const npcId = currentNpcId();
+
+        if (!npcId || !state.behaviours.has(npcId)) {
+            showMessage('Сначала сохраните настройку поведения для выбранного НПС.', true);
+            return;
+        }
+
+        let payload;
+
+        try {
+            payload = buildKnowledgePayload({
+                kind: knowledgeKind.value === 'target_position' ? 'target_position' : 'note',
+                targetTokenId: knowledgeTargetSelect.value,
+                text: knowledgeForm.elements.text.value
+            });
+        } catch (error) {
+            showMessage(errorText(error), true);
+            return;
+        }
+
+        await run('Передача знания', async () => {
+            const data = await npcBehaviourApi.addKnowledge(gameId, npcId, payload);
+
+            if (!isActive()) return;
+
+            if (!data || typeof data !== 'object' || !data.id) {
+                throw new Error('Сервер вернул знание НПС в неподдерживаемом виде.');
+            }
+
+            knowledgeForm.elements.text.value = '';
+            knowledgeTargetSelect.value = '';
+
+            await loadKnowledge();
+            await loadBehaviours();
+
+            const behaviour = state.behaviours.get(npcId);
+
+            if (behaviour) applyBehaviour(behaviour);
+
+            showMessage('Знание передано НПС.');
+        });
+    }
+
+    async function removeKnowledge(knowledgeId) {
+        const npcId = currentNpcId();
+
+        if (!npcId || !knowledgeId) return;
+
+        if (!window.confirm('Удалить это знание НПС?')) return;
+
+        await run('Удаление знания', async () => {
+            await npcBehaviourApi.deleteKnowledge(gameId, npcId, knowledgeId);
+
+            if (!isActive()) return;
+
+            await loadKnowledge();
+            showMessage('Знание удалено.');
+        });
     }
 
     async function run(label, task) {
@@ -314,6 +464,7 @@ function initPanel(root) {
     async function refreshAll() {
         await run('Загрузка настроек поведения', async () => {
             await loadBehaviours();
+            await loadKnowledge();
 
             const behaviour = currentBehaviour();
 
@@ -456,6 +607,17 @@ function initPanel(root) {
         }
 
         syncControls();
+        void loadKnowledge();
+    }, options);
+
+    knowledgeKind.addEventListener('change', syncKnowledgeFields, options);
+
+    knowledgeForm.addEventListener('submit', (event) => {
+        event.preventDefault();
+
+        if (state.busy) return;
+
+        void saveKnowledge();
     }, options);
 
     clearBox.addEventListener('change', () => {
@@ -489,6 +651,9 @@ function initPanel(root) {
         listeners.abort();
         initializedRoots.delete(root);
     }, options);
+
+    syncKnowledgeFields();
+    renderKnowledge();
 
     void run('Загрузка карт игры', async () => {
         const maps = await npcBehaviourApi.listMapsForGame(gameId);

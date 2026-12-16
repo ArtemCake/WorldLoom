@@ -1,0 +1,89 @@
+<!-- frontend/templates/games/partials/scene_clock.html -->
+
+{% if selected_session %}
+<section class="scene-clock" data-scene-clock data-game-id="{{ game_id }}"
+         aria-busy="false" aria-labelledby="scene-clock-title">
+	<header class="scene-clock__header">
+		<h2 id="scene-clock-title">Шкала времени сцены</h2>
+		
+		<button type="button" class="btn btn-outline-primary" data-scene-clock-refresh>
+			Обновить карты
+		</button>
+	</header>
+	
+	<p data-scene-clock-message class="scene-clock__message" role="status" aria-live="polite"></p>
+	
+	<p>
+		<label for="scene-clock-map">Карта</label>
+		<select id="scene-clock-map" data-scene-clock-map disabled>
+			<option value="">Карта не выбрана</option>
+		</select>
+	</p>
+	
+	<p>
+		<label for="scene-clock-scene">Сцена</label>
+		<select id="scene-clock-scene" data-scene-clock-scene disabled>
+			<option value="">Сцена не выбрана</option>
+		</select>
+	</p>
+	
+	<p>
+		<strong data-scene-clock-value>Шкала не выбрана.</strong>
+	</p>
+	
+	<p data-scene-clock-reason></p>
+	
+	<form data-scene-clock-advance hx-boost="false">
+		<fieldset>
+			<legend>Продвинуть время вне боя</legend>
+			
+			<p>
+				<label for="scene-clock-advance-seconds">Длительность действия, секунд</label>
+				<input id="scene-clock-advance-seconds" data-scene-clock-advance-seconds type="number"
+				       min="1" max="86400" step="1" required>
+			</p>
+			
+			<p>
+				<label for="scene-clock-advance-reason">Причина</label>
+				<input id="scene-clock-advance-reason" data-scene-clock-advance-reason type="text"
+				       maxlength="200">
+			</p>
+			
+			<p>
+				Во время боя игровое время идёт раундами очереди, поэтому продвижение
+				по длительности действия отклоняется; ручная правка остаётся доступной.
+			</p>
+			
+			<button type="submit" class="btn btn-primary">Продвинуть шкалу</button>
+		</fieldset>
+	</form>
+	
+	<form data-scene-clock-set hx-boost="false">
+		<fieldset>
+			<legend>Ручная корректировка</legend>
+			
+			<p>
+				<label for="scene-clock-set-seconds">Значение шкалы, секунд</label>
+				<input id="scene-clock-set-seconds" data-scene-clock-set-seconds type="number"
+				       min="0" step="1" required>
+			</p>
+			
+			<p>
+				<label for="scene-clock-set-reason">Причина</label>
+				<input id="scene-clock-set-reason" data-scene-clock-set-reason type="text"
+				       maxlength="200">
+			</p>
+			
+			<button type="submit" class="btn btn-outline-danger">Задать значение</button>
+		</fieldset>
+	</form>
+	
+	<p>
+		Время каждой сцены независимо: правка одной шкалы не затрагивает другие сцены.
+	</p>
+	
+	<noscript>
+		<p>Для шкалы времени сцены необходим JavaScript.</p>
+	</noscript>
+</section>
+{% endif %}

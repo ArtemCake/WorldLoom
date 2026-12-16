@@ -59,6 +59,17 @@
         gap: 0.5rem;
     }
 
+    &__note {
+        display: block;
+        margin-top: 0.25rem;
+        font-size: 0.9em;
+        opacity: 0.8;
+    }
+
+    &__knowledge {
+        min-width: 0;
+    }
+
     &__result {
         min-width: 0;
 

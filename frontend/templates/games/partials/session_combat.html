@@ -3,6 +3,7 @@
 {% if selected_session %}
 <section data-session-combat data-session-id="{{ selected_session.id }}"
          data-can-manage="{{ 'true' if can_manage_combat else 'false' }}"
+         data-current-user="{{ user.id if user else '' }}"
          aria-labelledby="session-combat-title" aria-busy="false">
 	<header class="lobby-page__header">
 		<h3 id="session-combat-title">Очередь боя</h3>
@@ -34,10 +35,37 @@
 				</p>
 				
 				<p id="combat-start-help">
-					Формат строки: имя; инициатива.
-					Инициативу можно не указывать, оставив только имя.
-					Для дробных чисел используйте точку.
-					Порядок строк определяет порядок ходов — автоматической сортировки нет.
+                                        Формат строки: имя; инициатива.
+                                        Инициативу можно не указывать, оставив только имя.
+                                        Для дробных чисел используйте точку.
+                                        В ручном порядке строки определяют ходы — автоматической сортировки нет.
+                                </p>
+
+                                <p>
+                                        <label for="combat-start-sort">Порядок ходов</label>
+
+                                        <select id="combat-start-sort" name="order_sort"
+                                                aria-describedby="combat-start-sort-help">
+                                                <option value="manual" selected>Как перечислено — решает мастер</option>
+                                                <option value="initiative">По инициативе — рассчитывает сервер</option>
+                                        </select>
+
+                                        <small id="combat-start-sort-help">
+                                                При расчёте по инициативе сервер сортирует участников по убыванию.
+                                                При равной инициативе сохраняется порядок строк, а участники
+                                                без инициативы идут в конец своей фазы.
+                                        </small>
+                                </p>
+				
+				<p>
+					<label for="combat-start-duration">Длительность раунда, секунд</label>
+					
+					<input id="combat-start-duration" name="round_duration_seconds" type="number"
+					       min="1" max="86400" step="1" aria-describedby="combat-start-duration-help">
+					
+					<small id="combat-start-duration-help">
+						Срок раунда задают правила этой игры. Без срока раунд идёт, пока бой не завершён.
+					</small>
 				</p>
 				
 				<p>
@@ -60,14 +88,121 @@
 		</button>
 	</p>
 	
+	<form data-combat-duration-form hx-boost="false" hidden>
+		<label for="combat-duration-seconds">Длительность раунда, секунд</label>
+		
+		<input id="combat-duration-seconds" name="round_duration_seconds" type="number"
+		       min="1" max="86400" step="1" disabled>
+		
+		<p>
+			Срок раунда задают правила системы; мастер может скорректировать его вручную.
+			Событие конца раунда снимает эффекты с длительностью в раундах.
+		</p>
+		
+		<button type="submit" class="btn btn-outline-primary">Сохранить срок раунда</button>
+	</form>
+	
 	<p>
-		После последнего участника начинается следующий раунд.
-		Завершение боя удаляет очередь без сохранения её истории.
-		Удалить сохранённую очередь можно и после завершения игровой сессии.
-	</p>
-	{% else %}
-	<p>Управление очередью доступно мастеру игры.</p>
-	{% endif %}
+                После последнего участника начинается следующий раунд.
+                Завершение боя удаляет очередь без сохранения её истории.
+                Удалить сохранённую очередь можно и после завершения игровой сессии.
+        </p>
+        {% else %}
+        <p>Управление очередью доступно мастеру игры.</p>
+        {% endif %}
+
+        <section data-combat-events aria-labelledby="combat-events-title">
+                <h4 id="combat-events-title">События правил</h4>
+
+                <p data-combat-events-status>События правил ещё не загружены.</p>
+                <ul data-combat-events-list aria-label="События правил"></ul>
+
+                <details>
+                        <summary>Заявить событие правил</summary>
+
+                        <form data-combat-event-form hx-boost="false">
+                                <p>
+                                        <label for="combat-event-code">Событие</label>
+
+                                        <select id="combat-event-code" name="event_code">
+                                                <option value="attack" selected>Нападение</option>
+                                                <option value="stealth_failed">Обнаружение после провала скрытности</option>
+                                        </select>
+                                </p>
+
+                                <p>
+                                        <label for="combat-event-note">Пояснение</label>
+
+                                        <input id="combat-event-note" name="note" type="text" maxlength="500">
+                                </p>
+
+                                <p>
+                                        <label for="combat-event-combatants">Предложенный состав</label>
+
+                                        <textarea id="combat-event-combatants" name="combatants" rows="4"
+                                                  aria-describedby="combat-event-combatants-help"></textarea>
+
+                                        <small id="combat-event-combatants-help">
+                                                Необязательно: одна строка на участника, формат «имя; инициатива».
+                                                Состав подтверждает мастер.
+                                        </small>
+                                </p>
+
+                                <button type="submit" class="btn btn-outline-primary">Заявить событие</button>
+                        </form>
+                </details>
+
+                <noscript>
+                        <p>Для заявления событий правил нужен JavaScript.</p>
+                </noscript>
+        </section>
+
+        <section data-combat-outcomes aria-labelledby="combat-outcomes-title">
+                <h4 id="combat-outcomes-title">Исходы сторон</h4>
+
+                <p data-combat-outcomes-status>Исходы сторон ещё не загружены.</p>
+                <ul data-combat-outcomes-list aria-label="Исходы сторон"></ul>
+
+                <details>
+                        <summary>Заявить исход стороны</summary>
+
+                        <form data-combat-outcome-form hx-boost="false">
+                                <p>
+                                        <label for="combat-outcome-side">Сторона</label>
+
+                                        <input id="combat-outcome-side" name="side_key" type="text"
+                                               maxlength="100" required aria-describedby="combat-outcome-side-help">
+
+                                        <small id="combat-outcome-side-help">
+                                                Имя участника очереди или группа — сторона, которая сдаётся, бежит
+                                                или нейтрализована. Доступно только во время боя.
+                                        </small>
+                                </p>
+
+                                <p>
+                                        <label for="combat-outcome-code">Исход</label>
+
+                                        <select id="combat-outcome-code" name="outcome_code">
+                                                <option value="neutralized" selected>Нейтрализация стороны</option>
+                                                <option value="surrender">Сдача стороны</option>
+                                                <option value="fled">Побег стороны</option>
+                                        </select>
+                                </p>
+
+                                <p>
+                                        <label for="combat-outcome-note">Пояснение</label>
+
+                                        <input id="combat-outcome-note" name="note" type="text" maxlength="500">
+                                </p>
+
+                                <button type="submit" class="btn btn-outline-primary">Заявить исход</button>
+                        </form>
+                </details>
+
+                <noscript>
+                        <p>Для заявления исхода стороны нужен JavaScript.</p>
+                </noscript>
+        </section>
 	
 	<p>
 		Очередь обновляется при открытии панели и по кнопке.

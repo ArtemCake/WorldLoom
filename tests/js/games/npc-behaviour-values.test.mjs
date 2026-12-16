@@ -4,11 +4,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+    buildKnowledgePayload,
     buildPayload,
     describeDecision,
     describePerception,
     describeStatus,
     formatRoute,
+    MAX_HEARING_RADIUS,
+    MAX_KNOWLEDGE_TEXT,
     MAX_PERCEPTION_RADIUS,
     parseRoute,
     validateBehaviour,
@@ -31,6 +34,7 @@ function behaviour(overrides = {}) {
         profile: 'patrol',
         status: 'active',
         perception_radius: 6,
+        hearing_radius: 0,
         route_json: [],
         target_token_id: null,
         last_known_json: null,
@@ -57,6 +61,7 @@ function formValues(entries = {}) {
     values.set('mode', 'automatic');
     values.set('profile', 'patrol');
     values.set('perception_radius', '8');
+    values.set('hearing_radius', '0');
     values.set('route', '');
     values.set('target_token_id', '');
 
@@ -117,6 +122,7 @@ test('отправка: полный набор полей', () => {
         mode: 'automatic',
         profile: 'patrol',
         perception_radius: 8,
+        hearing_radius: 0,
         route: [{ grid_x: 1, grid_y: 2 }, { grid_x: 3, grid_y: 4 }],
         scene_id: SCENE_ID,
         target_token_id: TOKEN_ID
@@ -146,6 +152,38 @@ test('отправка: режим, профиль и радиус провер�
         () => buildPayload(formValues({ perception_radius: String(MAX_PERCEPTION_RADIUS + 1) })),
         /от 0 до 60/
     );
+    assert.throws(
+        () => buildPayload(formValues({ hearing_radius: String(MAX_HEARING_RADIUS + 1) })),
+        /Радиус слуха/
+    );
+});
+
+test('отправка: слух попадает в тело запроса', () => {
+    const payload = buildPayload(formValues({ hearing_radius: '4' }));
+
+    assert.equal(payload.hearing_radius, 4);
+});
+
+// --- Знания от мастера ------------------------------------------------ //
+
+test('знание: позиция цели требует токен', () => {
+    assert.deepEqual(buildKnowledgePayload({ kind: 'target_position', targetTokenId: TOKEN_ID }), {
+        kind: 'target_position',
+        target_token_id: TOKEN_ID
+    });
+    assert.throws(() => buildKnowledgePayload({ kind: 'target_position' }), /Выберите токен/);
+});
+
+test('знание: заметка требует текст и не берёт токен', () => {
+    assert.deepEqual(buildKnowledgePayload({ kind: 'note', text: '  Слышал шаги  ' }), {
+        kind: 'note',
+        text: 'Слышал шаги'
+    });
+    assert.throws(() => buildKnowledgePayload({ kind: 'note', text: '   ' }), /Текст заметки/);
+    assert.throws(
+        () => buildKnowledgePayload({ kind: 'note', text: 'а'.repeat(MAX_KNOWLEDGE_TEXT + 1) }),
+        /длиннее/
+    );
 });
 
 // --- Проверка ответа сервера ---------------------------------------------- //
@@ -156,6 +194,9 @@ test('настройка: ответ сервера проверяется', () 
     assert.throws(() => validateBehaviour(behaviour({ game_id: NPC_ID }), GAME_ID), /другой игры/);
     assert.throws(() => validateBehaviour(behaviour({ status: 'sleeping' }), GAME_ID), /неподдерживаемом/);
     assert.throws(() => validateBehaviour(behaviour({ perception_radius: 61 }), GAME_ID), /радиус/);
+    // Слух от сервера может не прийти: настройка остаётся без слуха.
+    assert.equal(validateBehaviour(behaviour({ hearing_radius: 999 }), GAME_ID).hearing_radius, 0);
+    assert.equal(validateBehaviour(behaviour({ hearing_radius: 4 }), GAME_ID).hearing_radius, 4);
 });
 
 test('восприятие и шаг: форма ответа проверяется', () => {
@@ -190,4 +231,14 @@ test('восприятие описывает замеченные токены'
     assert.match(text, /замечено 1/);
     assert.match(text, /Разведчик \(1,2\) — 3 гекс/);
     assert.equal(describeStatus('target_lost'), 'Цель потеряна');
+});
+
+test('восприятие: слух отличается от зрения', () => {
+    const text = describePerception(perception({
+        hearing_radius: 10,
+        tokens: [{ token_id: TOKEN_ID, display_name: 'Разведчик', grid_x: 1, grid_y: 2, distance: 5, sense: 'hearing' }]
+    }));
+
+    assert.match(text, /слышит/);
+    assert.match(describeDecision({ action: 'alert', reason: 'intruder_heard', sense: 'hearing' }), /услышан шум/);
 });

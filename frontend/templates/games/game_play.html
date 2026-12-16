@@ -62,6 +62,7 @@
 	</section>
 	
 	{% include "games/partials/session_combat.html" %}
+	{% include "games/partials/session_reactions.html" %}
 	{% elif game_sessions %}
 	<p>Активной сессии нет. Выберите завершённую из списка.</p>
 	{% endif %}
@@ -70,6 +71,7 @@
 		<p>Для бросков кубиков, загрузки журнала и очереди боя нужен JavaScript.</p>
 	</noscript>
 </section>
+{% include "games/partials/scene_clock.html" %}
 {% include "games/partials/session_tokens.html" %}
 {% include "games/partials/game_map.html" %}
 {% endblock %}

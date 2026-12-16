@@ -2,6 +2,59 @@
 
 const DB_INT_MAX = 2147483647;
 
+// Длительность раунда: срок задают правила игры, предел — сутки.
+export const MAX_ROUND_SECONDS = 86400;
+
+// Порядок ходов (ТЗ §6.4): мастер перечисляет его сам или сервер
+// рассчитывает по инициативе участников.
+export const ORDER_SORTS = ['manual', 'initiative'];
+
+export function parseOrderSort(value) {
+    const raw = String(value ?? '').trim();
+
+    if (!ORDER_SORTS.includes(raw)) {
+        throw new Error('Порядок ходов выбирается из списка: ручной или по инициативе.');
+    }
+
+    return raw;
+}
+
+export function readOrderSort(form) {
+    const field = form.elements.namedItem('order_sort');
+
+    return parseOrderSort(field && typeof field.value === 'string' ? field.value : 'manual');
+}
+
+export function parseRoundDuration(value) {
+    if (value === null || value === undefined) {
+        return null;
+    }
+
+    const raw = String(value).trim();
+
+    if (!raw) {
+        return null;
+    }
+
+    const seconds = Number(raw);
+
+    if (!Number.isInteger(seconds) || seconds < 1 || seconds > MAX_ROUND_SECONDS) {
+        throw new Error(`Длительность раунда задаётся целым числом от 1 до ${MAX_ROUND_SECONDS} секунд или остаётся пустой.`);
+    }
+
+    return seconds;
+}
+
+export function readRoundDuration(form) {
+    const field = form.elements.namedItem('round_duration_seconds');
+
+    if (!(field instanceof HTMLInputElement)) {
+        return null;
+    }
+
+    return parseRoundDuration(field.value);
+}
+
 export function readCombatants(form) {
     const field = form.elements.namedItem('combatants');
 
@@ -49,6 +102,12 @@ export function validateCombatState(data, sessionId) {
         }
     }
 
+    const duration = data.round_duration_seconds ?? null;
+
+    if (duration !== null && (!Number.isInteger(duration) || duration < 1 || duration > MAX_ROUND_SECONDS)) {
+        throw new Error('Сервер вернул некорректную длительность раунда.');
+    }
+
     const hasTracker = data.round_number !== null;
 
     if (!hasTracker) {
@@ -66,5 +125,5 @@ export function validateCombatState(data, sessionId) {
         }
     }
 
-    return { ...data, hasTracker };
+    return { ...data, round_duration_seconds: duration, hasTracker };
 }

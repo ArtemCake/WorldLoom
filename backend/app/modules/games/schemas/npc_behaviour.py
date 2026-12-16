@@ -13,6 +13,9 @@ NpcProfile = Literal["idle", "guard", "patrol", "follow"]
 NpcStatus = Literal["active", "target_lost", "waiting_master"]
 
 MAX_ROUTE_POINTS = 100
+MAX_HEARING_RADIUS = 60
+MAX_KNOWLEDGE_TEXT = 2000
+MAX_KNOWLEDGE_PER_NPC = 100
 
 
 class RoutePoint(BaseModel):
@@ -29,6 +32,7 @@ class NpcBehaviourCreate(BaseModel):
 	mode: NpcMode = "manual"
 	profile: NpcProfile = "idle"
 	perception_radius: int = Field(default=6, ge=0, le=60)
+	hearing_radius: int = Field(default=0, ge=0, le=MAX_HEARING_RADIUS)
 	route: list[RoutePoint] = Field(default_factory=list, max_length=MAX_ROUTE_POINTS)
 	target_token_id: UUID | None = None
 
@@ -51,6 +55,7 @@ class NpcBehaviourUpdate(BaseModel):
 	mode: NpcMode | None = None
 	profile: NpcProfile | None = None
 	perception_radius: int | None = Field(default=None, ge=0, le=60)
+	hearing_radius: int | None = Field(default=None, ge=0, le=MAX_HEARING_RADIUS)
 	route: list[RoutePoint] | None = Field(default=None, max_length=MAX_ROUTE_POINTS)
 	target_token_id: UUID | None = None
 	#: Явно стереть текущую цель (target_token_id=None сам по себе неотличим
@@ -59,7 +64,7 @@ class NpcBehaviourUpdate(BaseModel):
 
 	@model_validator(mode="after")
 	def consistent_fields(self) -> "NpcBehaviourUpdate":
-		for name in ("mode", "profile", "perception_radius"):
+		for name in ("mode", "profile", "perception_radius", "hearing_radius"):
 			if name in self.model_fields_set and getattr(self, name) is None:
 				raise ValueError(f"Поле {name} не может быть null")
 
@@ -86,6 +91,7 @@ class NpcBehaviourRead(BaseModel):
 	profile: str
 	status: str
 	perception_radius: int
+	hearing_radius: int
 	route_json: list
 	target_token_id: UUID | None
 	last_known_json: dict | None
@@ -94,14 +100,22 @@ class NpcBehaviourRead(BaseModel):
 	updated_at: datetime
 
 
+NpcSense = Literal["sight", "hearing"]
+
+
 class NpcPerceivedToken(BaseModel):
-	"""Только то, что НПС действительно воспринимает: без закрытых деталей."""
+	"""Только то, что НПС действительно воспринимает: без закрытых деталей.
+
+	``sense`` отделяет зрение от слуха: услышанный токен сообщает лишь
+	направление и дальность шума, а не состояние фишки.
+	"""
 
 	token_id: UUID
 	display_name: str | None
 	grid_x: int
 	grid_y: int
 	distance: int
+	sense: NpcSense = "sight"
 
 
 class NpcPerceptionRead(BaseModel):
@@ -112,7 +126,51 @@ class NpcPerceptionRead(BaseModel):
 	scene_id: UUID | None = None
 	npc_token_id: UUID | None = None
 	radius: int = 0
+	hearing_radius: int = 0
 	tokens: list[NpcPerceivedToken] = Field(default_factory=list)
+
+
+NpcKnowledgeKind = Literal["target_position", "note"]
+
+
+class NpcKnowledgeCreate(BaseModel):
+	"""Знание от мастера: раскрытая позиция цели или текстовая заметка."""
+
+	model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+	kind: NpcKnowledgeKind
+	target_token_id: UUID | None = None
+	text: str | None = Field(default=None, max_length=MAX_KNOWLEDGE_TEXT)
+
+	@model_validator(mode="after")
+	def consistent_payload(self) -> "NpcKnowledgeCreate":
+		if self.kind == "target_position":
+			if self.target_token_id is None:
+				raise ValueError("Для позиции цели нужен target_token_id")
+
+			if self.text is not None:
+				raise ValueError("Позиция цели не принимает текст")
+		else:
+			if not self.text:
+				raise ValueError("Заметка не может быть пустой")
+
+			if self.target_token_id is not None:
+				raise ValueError("Заметка не принимает target_token_id")
+
+		return self
+
+
+class NpcKnowledgeRead(BaseModel):
+	model_config = ConfigDict(from_attributes=True)
+
+	id: UUID
+	game_id: UUID
+	npc_id: UUID
+	source: str
+	kind: str
+	payload_json: dict
+	created_by: UUID
+	created_at: datetime
 
 
 class NpcStepRead(BaseModel):

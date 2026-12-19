@@ -41,7 +41,7 @@ export const gameStateApi = Object.freeze({
         return requestGameJson(sessionPath(sessionId, 'combat'));
     },
 
-    startCombat(sessionId, combatants, { roundDurationSeconds = null, orderMode = null, orderSort = null } = {}) {
+    startCombat(sessionId, combatants, { roundDurationSeconds = null, orderMode = null, orderSort = null, rollInitiative = false, initiativeModifier = null } = {}) {
         if (!Array.isArray(combatants)) {
             throw new GameRequestError('Участники боя должны передаваться списком.');
         }
@@ -58,6 +58,23 @@ export const gameStateApi = Object.freeze({
             }
 
             query.set('order_sort', orderSort);
+        }
+
+        // Бросок инициативы по правилам системы (ТЗ §6.4): только при расчётном порядке.
+        if (rollInitiative) {
+            if (orderSort !== 'initiative') {
+                throw new GameRequestError('Бросок инициативы возможен только при расчётном порядке ходов.');
+            }
+
+            query.set('roll_initiative', 'true');
+
+            if (initiativeModifier !== null) {
+                if (typeof initiativeModifier !== 'string' || !initiativeModifier.trim()) {
+                    throw new GameRequestError('Модификатор инициативы задаётся ссылкой показателя профиля или остаётся пустым.');
+                }
+
+                query.set('initiative_modifier', initiativeModifier.trim());
+            }
         }
 
         if (roundDurationSeconds !== null) {

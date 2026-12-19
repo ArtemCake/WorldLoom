@@ -1,7 +1,7 @@
 // frontend/src/js/features/games/sessions/session-combat.js
 
 import { gameStateApi, GameStateApiError } from './../game-state-api.js';
-import { MAX_ROUND_SECONDS, readCombatants, readOrderSort, readRoundDuration, validateCombatState } from './../combat-values.js';
+import { MAX_ROUND_SECONDS, readCombatants, readInitiativeRoll, readOrderSort, readRoundDuration, validateCombatState } from './../combat-values.js';
 import {
     buildCombatEventDecision,
     buildCombatEventPayload,
@@ -525,7 +525,7 @@ function initPanel(root) {
         }
     }
 
-    async function writeState(action, combatants = null, roundDurationSeconds = null, orderSort = 'manual') {
+    async function writeState(action, combatants = null, roundDurationSeconds = null, orderSort = 'manual', initiativeRoll = null) {
         if (!isActive() || busy || locked || !canManage || !state) return;
 
         if (action === 'start') {
@@ -560,7 +560,12 @@ function initPanel(root) {
             let data;
 
             if (action === 'start') {
-                data = await gameStateApi.startCombat(sessionId, combatants, { roundDurationSeconds, orderSort });
+                data = await gameStateApi.startCombat(sessionId, combatants, {
+                    roundDurationSeconds,
+                    orderSort,
+                    rollInitiative: Boolean(initiativeRoll && initiativeRoll.roll),
+                    initiativeModifier: initiativeRoll ? initiativeRoll.modifier : null,
+                });
             } else if (action === 'next') {
                 data = await gameStateApi.nextTurn(sessionId);
             } else if (action === 'duration') {
@@ -622,12 +627,15 @@ function initPanel(root) {
             const combatants = readCombatants(form);
             const seconds = readRoundDuration(form);
             const orderSort = readOrderSort(form);
-            const prompt = orderSort === 'initiative'
-                ? 'Начать бой? Сервер упорядочит участников по убыванию инициативы.'
-                : 'Начать бой? Порядок ходов будет соответствовать порядку строк, без сортировки по инициативе.';
+            const initiativeRoll = readInitiativeRoll(form);
+            const prompt = initiativeRoll.roll
+                ? 'Начать бой? Сервер бросит инициативу по правилам системы и упорядочит участников по убыванию.'
+                : orderSort === 'initiative'
+                    ? 'Начать бой? Сервер упорядочит участников по убыванию инициативы.'
+                    : 'Начать бой? Порядок ходов будет соответствовать порядку строк, без сортировки по инициативе.';
 
             if (window.confirm(prompt)) {
-                void writeState('start', combatants, seconds, orderSort);
+                void writeState('start', combatants, seconds, orderSort, initiativeRoll);
             }
         } catch (error) {
             showMessage(error instanceof Error ? error.message : 'Проверьте список участников.', true);

@@ -138,14 +138,20 @@ async def get_combat_state(session_id: UUID, actor_id: ActorId, session: Operati
 async def start_combat(session_id: UUID, combatants: TurnOrderCreate, master_id: ActorId, response: Response,
                 order_mode: OrderMode = Query(default="sequential"),
                 round_duration_seconds: int | None = Query(default=None, ge=1, le=86400),
-	        order_sort: OrderSort = Query(default="manual")) -> JSONResponse:
+            order_sort: OrderSort = Query(default="manual"),
+            roll_initiative: bool = Query(default=False),
+            initiative_modifier: str | None = Query(default=None, max_length=60)) -> JSONResponse:
 	"""Запустить бой: порядок задаёт мастер или его рассчитывает сервер.
 
 	``order_sort=manual`` сохраняет перечисление мастера как есть,
 	``order_sort=initiative`` сортирует участников по убыванию инициативы
-	(ТЗ §6.4). Длительность раунда задаётся правилами этой игры, а не
-	общей константой; без параметра раунд идёт без срока и мастер
-	указывает его позже.
+	(ТЗ §6.4). При ``roll_initiative=true`` сервер бросает инициативу
+	участников с игровыми листами по закреплённой публикации правил
+	(ТЗ §6.4, §10): кубики считает общее вычислительное ядро, а
+	``initiative_modifier`` — ссылка показателя профиля (``attribute.код``
+	или ``stat.код``), которая складывается с броском. Длительность раунда
+	задаётся правилами этой игры, а не общей константой; без параметра
+	раунд идёт без срока и мастер указывает его позже.
 	"""
 	def _tracker_response(tracker):
 		return {"session_id": tracker.session_id, "order_mode": tracker.order_mode,
@@ -154,7 +160,8 @@ async def start_combat(session_id: UUID, combatants: TurnOrderCreate, master_id:
 			"round_duration_seconds": tracker.round_duration_seconds, "pending_reaction": None}
 
 	return await write_operation(session, initiative_service.start_combat(session, session_id, master_id,
-                combatants.entries, order_mode, round_duration_seconds, order_sort), _tracker_response)
+                combatants.entries, order_mode, round_duration_seconds, order_sort,
+                roll_initiative, initiative_modifier), _tracker_response)
 
 @router.get("/{session_id}/combat/events", operation_id="listCombatEvents")
 async def list_combat_events(session_id: UUID, actor_id: ActorId, session: OperationSession,

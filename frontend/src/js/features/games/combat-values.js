@@ -25,6 +25,39 @@ export function readOrderSort(form) {
     return parseOrderSort(field && typeof field.value === 'string' ? field.value : 'manual');
 }
 
+// Бросок инициативы по правилам системы (ТЗ §6.4): кубики бросает сервер,
+// а модификатор — ссылка показателя закреплённой публикации, а не число.
+// Грамматика совпадает с исполнителем проверок (attribute/stat + код).
+export const INITIATIVE_MODIFIER_PATTERN = /^(attribute|stat)\.[a-z][a-z0-9_]{0,39}$/;
+
+export function parseInitiativeModifier(value) {
+    const raw = String(value ?? '').trim();
+
+    if (!raw) {
+        return null;
+    }
+
+    if (!INITIATIVE_MODIFIER_PATTERN.test(raw)) {
+        throw new Error('Модификатор инициативы — ссылка показателя профиля вида attribute.код или stat.код, либо оставьте поле пустым.');
+    }
+
+    return raw;
+}
+
+// Флаги формы читаются без DOM-классов: так проверка работает и в Node-тестах.
+export function readInitiativeRoll(form) {
+    const field = form.elements.namedItem('roll_initiative');
+    const roll = Boolean(field && field.checked);
+
+    if (!roll) {
+        return { roll: false, modifier: null };
+    }
+
+    const modifierField = form.elements.namedItem('initiative_modifier');
+
+    return { roll: true, modifier: parseInitiativeModifier(modifierField ? modifierField.value : '') };
+}
+
 export function parseRoundDuration(value) {
     if (value === null || value === undefined) {
         return null;

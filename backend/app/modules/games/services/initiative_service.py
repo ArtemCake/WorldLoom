@@ -21,11 +21,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import lazyload
 from backend.app.modules.characters.models import CharacterSheet
 from backend.app.modules.characters.services import effect_service
+from backend.app.modules.game_systems.rules.check_engine import CheckRequest, CheckResolutionError, resolve_check
+from backend.app.modules.game_systems.schemas.game_rules import SheetState
 from backend.app.modules.games import errors
 from backend.app.modules.games.models.combat import ORDER_MODES
-from backend.app.modules.games.models.lobby import InitiativeTracker
+from backend.app.modules.games.models.lobby import DiceRoll, InitiativeTracker
 from backend.app.modules.games.schemas.combat import ORDER_SORTS
 from backend.app.modules.games.schemas.game_state import DB_INT_MAX, TurnOrderCreate
+from backend.app.modules.games.services import check_service
 from backend.app.modules.games.services import game_state_access as access
 from backend.app.modules.games.services import reaction_service
 
@@ -305,19 +308,94 @@ async def _tick_turn_effects(session: AsyncSession, entries: list[dict], event_c
 	for sheet in await _sheets_of(session, entries):
 		await effect_service.tick_turns(session, sheet, event_code=event_code)
 
+async def _roll_initiative(session: AsyncSession, session_id: UUID, context: access.GameStateContext,
+		master_id: UUID, entries: list[dict], modifier: str | None) -> list[dict]:
+	"""Бросок инициативы по правилам системы (ТЗ §6.4): порядок определяет система.
+
+	Кубики считает общее вычислительное ядро (ТЗ §10) по закреплённой публикации
+	правил — тот же исполнитель, что обслуживает проверки за игровым столом, —
+	а результат каждого броска сохраняется в журнал бросков сессии. Вмешательство
+	мастера: участники без игрового листа (НПС и прочие) сохраняют значение,
+	заданное мастером; модификатор броска — ссылка показателя профиля, а не число.
+	"""
+	if context.game.rules_version_id is None:
+		raise errors.GameStateConflict("За игрой не закреплена публикация правил")
+
+	reference = modifier.strip() if isinstance(modifier, str) else None
+	modifiers = (reference,) if reference else ()
+	profile = await check_service._load_profile(session, context.game.rules_version_id)
+
+	for entry in entries:
+		sheet_id = _sheet_id_of(entry)
+
+		if sheet_id is None:
+			# Без листа инициативу задаёт мастер: система за НПС не бросает.
+			continue
+
+		sheet = (
+			await session.execute(
+				select(CharacterSheet)
+				.where(CharacterSheet.id == sheet_id, CharacterSheet.game_id == context.game.id)
+				.options(lazyload("*"))
+				.execution_options(populate_existing=True)
+			)
+		).scalar_one_or_none()
+
+		if sheet is None:
+			raise errors.GameStateConflict("Лист участника не найден в этой игре")
+
+		# Числовое состояние проверяется первым: у никогда не инициализированного
+		# листа обе привязки пусты, и это не «другая публикация», а отсутствие состояния.
+		if sheet.state_json is None:
+			raise errors.GameStateConflict("У листа персонажа участника ещё нет числового состояния")
+
+		if sheet.state_rules_version_id != context.game.rules_version_id:
+			raise errors.GameStateConflict("Состояние листа участника относится к другой публикации правил")
+
+		try:
+			request = CheckRequest.build(dice=None, modifiers=modifiers)
+			outcome = resolve_check(profile, SheetState.model_validate(sheet.state_json), request)
+		except CheckResolutionError as error:
+			raise errors.InvalidGameInput(str(error)) from error
+		except ValueError as error:
+			raise errors.GameStateConflict("Состояние листа не удаётся пересчитать по закреплённым правилам") from error
+
+		entry["initiative"] = outcome.total
+		session.add(DiceRoll(
+			session_id=session_id,
+			roller_id=master_id,
+			party_id=sheet.party_id,
+			npc_id=None,
+			formula=outcome.resolved_formula,
+			result_total=outcome.total,
+			individual_results=list(outcome.individual_results),
+			advantage=None,
+			is_gm_hidden=False,
+			context_type="initiative",
+			context_target_id=sheet.id,
+		))
+
+	return entries
+
 async def start_combat(session: AsyncSession, session_id: UUID, master_id: UUID, combatants: list[dict],
 		order_mode: str = "sequential", round_duration_seconds: int | None = None,
-		order_sort: str = "manual") -> InitiativeTracker:
+		order_sort: str = "manual", roll_initiative: bool = False,
+		initiative_modifier: str | None = None) -> InitiativeTracker:
 	"""Начать бой: порядок берётся от мастера или рассчитывается по инициативе.
 
 	По ТЗ §6.4 порядок определяет система с вмешательством мастера: ``manual``
 	сохраняет перечисление мастера как есть, ``initiative`` упорядочивает
-	участников сервер.
+	участников сервер. При ``roll_initiative`` сервер бросает инициативу
+	участников с игровыми листами по закреплённой публикации правил (ТЗ §6.4,
+	§10); значения участников без листов остаются на усмотрение мастера.
 	"""
-	await access.get_session_context(session, session_id, master_id, write=True, master_only=True, require_active=True)
+	context = await access.get_session_context(session, session_id, master_id, write=True, master_only=True, require_active=True)
 
 	if order_sort not in ORDER_SORTS:
 		raise errors.InvalidGameInput("Неизвестный способ расчёта порядка ходов")
+
+	if roll_initiative and order_sort != "initiative":
+		raise errors.InvalidGameInput("Бросок инициативы возможен только при расчётном порядке ходов")
 
 	try:
 		prepared = TurnOrderCreate(entries=combatants)
@@ -326,11 +404,14 @@ async def start_combat(session: AsyncSession, session_id: UUID, master_id: UUID,
 
 	entries = _validate_entries([deepcopy(item) for item in prepared.entries], order_mode)
 
-	if order_sort == "initiative":
-		entries = sort_by_initiative(entries, order_mode)
-
 	if await _get_tracker(session, session_id, lock=True) is not None:
 		raise errors.GameStateConflict("Для этой сессии уже сохранена очередь ходов")
+
+	if roll_initiative:
+		entries = await _roll_initiative(session, session_id, context, master_id, entries, initiative_modifier)
+
+	if order_sort == "initiative":
+		entries = sort_by_initiative(entries, order_mode)
 
 	tracker = InitiativeTracker(
 		session_id=session_id,

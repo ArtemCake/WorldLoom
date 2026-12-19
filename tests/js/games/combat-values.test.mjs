@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { MAX_ROUND_SECONDS, parseOrderSort, parseRoundDuration, readOrderSort, validateCombatState } from '../../../frontend/src/js/features/games/combat-values.js';
+import { MAX_ROUND_SECONDS, parseInitiativeModifier, parseOrderSort, parseRoundDuration, readInitiativeRoll, readOrderSort, validateCombatState } from '../../../frontend/src/js/features/games/combat-values.js';
 
 const SESSION_ID = '11111111-1111-1111-1111-111111111111';
 
@@ -97,4 +97,57 @@ test('validateCombatState: без трекера срок не задан', () =
 
     assert.equal(state.hasTracker, false);
     assert.equal(state.round_duration_seconds, null);
+});
+
+test('parseInitiativeModifier: пустое значение означает бросок без модификатора', () => {
+    assert.equal(parseInitiativeModifier(''), null);
+    assert.equal(parseInitiativeModifier('   '), null);
+    assert.equal(parseInitiativeModifier(null), null);
+    assert.equal(parseInitiativeModifier(undefined), null);
+});
+
+test('parseInitiativeModifier: принимает ссылки показателей профиля', () => {
+    assert.equal(parseInitiativeModifier('attribute.wisdom'), 'attribute.wisdom');
+    assert.equal(parseInitiativeModifier(' stat.perception '), 'stat.perception');
+    assert.equal(parseInitiativeModifier('attribute.dex_2'), 'attribute.dex_2');
+});
+
+test('parseInitiativeModifier: отклоняет числа и чужой синтаксис', () => {
+    assert.throws(() => parseInitiativeModifier('7'), /Модификатор инициативы/);
+    assert.throws(() => parseInitiativeModifier('1d20'), /Модификатор инициативы/);
+    assert.throws(() => parseInitiativeModifier('attribute.'), /Модификатор инициативы/);
+    assert.throws(() => parseInitiativeModifier('skill.wisdom'), /Модификатор инициативы/);
+    assert.throws(() => parseInitiativeModifier('attribute.Мудрость'), /Модификатор инициативы/);
+});
+
+test('readInitiativeRoll: без флажка модификатор не читается', () => {
+    const form = {
+        elements: {
+            namedItem: (name) => (name === 'roll_initiative'
+                ? { checked: false }
+                : { value: 'attribute.wisdom' }),
+        },
+    };
+
+    assert.deepEqual(readInitiativeRoll(form), { roll: false, modifier: null });
+});
+
+test('readInitiativeRoll: читает флажок и модификатор', () => {
+    const form = (modifier) => ({
+        elements: {
+            namedItem: (name) => (name === 'roll_initiative'
+                ? { checked: true }
+                : { value: modifier }),
+        },
+    });
+
+    assert.deepEqual(readInitiativeRoll(form('attribute.wisdom')), { roll: true, modifier: 'attribute.wisdom' });
+    assert.deepEqual(readInitiativeRoll(form('')), { roll: true, modifier: null });
+    assert.throws(() => readInitiativeRoll(form('7')), /Модификатор инициативы/);
+});
+
+test('readInitiativeRoll: без полей формы бросок выключен', () => {
+    const form = { elements: { namedItem: () => null } };
+
+    assert.deepEqual(readInitiativeRoll(form), { roll: false, modifier: null });
 });

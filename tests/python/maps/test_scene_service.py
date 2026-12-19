@@ -418,3 +418,149 @@ class SceneServiceTests(PostgresTestCase):
 
 		self.assertFalse(entry.is_visible_to_players)
 		self.assertEqual(len(entries), 1)
+
+	# ------------------------------------------------------------------ #
+	#  ПР-19: две сцены на одной карте — независимость
+	# ------------------------------------------------------------------ #
+
+	async def test_token_state_is_independent_between_scenes(self):
+		"""Высота и подменные поля токенов двух сцен одной карты независимы.
+
+		Один и тот же герой размещён на обеих сценах: высота, позиция,
+		условия и видимость — у каждой сцены свой набор (ТЗ §14, ПР-19/20).
+		"""
+		async with self.sessions() as session:
+			first = await scenes.create_scene(
+				session, self.map_id, self.master_id, SceneCreate(title="Зал")
+			)
+			second = await scenes.create_scene(
+				session, self.map_id, self.master_id, SceneCreate(title="Крыша")
+			)
+			await session.commit()
+			first_id, second_id = first.id, second.id
+
+			first_token = await scenes.create_scene_token(
+				session,
+				first_id,
+				self.master_id,
+				SceneTokenCreate(image_url="/media/hero.png", grid_x=1, grid_y=1, elevation=0, hp_current=10, hp_max=12),
+				self.map_id,
+			)
+			await scenes.create_scene_token(
+				session,
+				second_id,
+				self.master_id,
+				SceneTokenCreate(image_url="/media/hero.png", grid_x=4, grid_y=7, elevation=3, hp_current=5, hp_max=9),
+				self.map_id,
+			)
+			await session.commit()
+			first_token_id = first_token.id
+
+		async with self.sessions() as session:
+			await scenes.update_scene_token(
+				session,
+				first_token_id,
+				first_id,
+				self.master_id,
+				SceneTokenUpdate(
+					elevation=9, grid_x=8, grid_y=8, hp_current=1,
+					conditions_json={"burning": 2}, is_visible_to_players=False,
+				),
+				self.map_id,
+			)
+			await session.commit()
+
+		async with self.sessions() as session:
+			first_left = await scenes.list_scene_tokens(session, first_id, self.master_id, self.map_id)
+			second_left = await scenes.list_scene_tokens(session, second_id, self.master_id, self.map_id)
+
+		self.assertEqual(len(first_left), 1)
+		self.assertEqual(len(second_left), 1)
+		self.assertEqual(first_left[0].elevation, 9)
+		self.assertEqual(first_left[0].grid_x, 8)
+		self.assertEqual(first_left[0].conditions_json, {"burning": 2})
+		self.assertFalse(first_left[0].is_visible_to_players)
+
+		# Вторая сцена не тронута: высота, позиция, условия и видимость прежние.
+		self.assertEqual(second_left[0].elevation, 3)
+		self.assertEqual(second_left[0].grid_x, 4)
+		self.assertEqual(second_left[0].conditions_json, {})
+		self.assertTrue(second_left[0].is_visible_to_players)
+
+	async def test_fog_settings_are_independent_between_scenes(self):
+		"""Подменное поле сцены (fog_settings_json) не перетекает между сценами."""
+		async with self.sessions() as session:
+			first = await scenes.create_scene(
+				session, self.map_id, self.master_id, SceneCreate(title="Первая")
+			)
+			second = await scenes.create_scene(
+				session, self.map_id, self.master_id, SceneCreate(title="Вторая")
+			)
+			await session.commit()
+			first_id, second_id = first.id, second.id
+
+			await scenes.update_scene(
+				session,
+				first_id,
+				self.master_id,
+				SceneUpdate(fog_settings_json={"radius": 5, "reveal": ["hex"]}),
+				self.map_id,
+			)
+			await session.commit()
+
+		async with self.sessions() as session:
+			first_left = await scenes.get_scene(session, first_id, self.master_id, self.map_id)
+			second_left = await scenes.get_scene(session, second_id, self.master_id, self.map_id)
+
+		self.assertEqual(first_left.fog_settings_json, {"radius": 5, "reveal": ["hex"]})
+		self.assertEqual(second_left.fog_settings_json, {})
+
+	async def test_hex_visibility_is_independent_between_scenes(self):
+		"""Туман одной сцены не раскрывается в другой (ТЗ §14, ПР-19)."""
+		async with self.sessions() as session:
+			first = await scenes.create_scene(
+				session, self.map_id, self.master_id, SceneCreate(title="Первая")
+			)
+			second = await scenes.create_scene(
+				session, self.map_id, self.master_id, SceneCreate(title="Вторая")
+			)
+			await session.commit()
+			first_id, second_id = first.id, second.id
+
+		hex_id = uuid4()
+		async with self.engine.begin() as connection:
+			layer_id = uuid4()
+			await connection.execute(
+				text(
+					"INSERT INTO map_layers (id, map_id, name, z_index, opacity, is_visible, layer_type) "
+					"VALUES (:id, :map_id, 'Слой', 0, 1.0, true, 'vector_tiles')"
+				),
+				{"id": layer_id, "map_id": self.map_id},
+			)
+			await connection.execute(
+				text(
+					"INSERT INTO map_hexes (id, layer_id, axial_q, axial_r, h3_index, elevation, "
+					"is_visible_to_players, explored_by_players) "
+					"VALUES (:id, :layer_id, 0, 0, :h3, 0, false, false)"
+				),
+				{"id": hex_id, "layer_id": layer_id, "h3": f"h3-{uuid4().hex[:10]}"},
+			)
+
+		async with self.sessions() as session:
+			await scenes.update_scene_hex_visibility(
+				session,
+				first_id,
+				hex_id,
+				self.master_id,
+				SceneHexVisibilityUpdate(is_visible_to_players=True, explored_by_players=True),
+				self.map_id,
+			)
+			await session.commit()
+
+		async with self.sessions() as session:
+			first_entries = await scenes.get_scene_hex_visibility(session, first_id, self.master_id, self.map_id)
+			second_entries = await scenes.get_scene_hex_visibility(session, second_id, self.master_id, self.map_id)
+
+		self.assertEqual(len(first_entries), 1)
+		self.assertTrue(first_entries[0].is_visible_to_players)
+		self.assertEqual(second_entries, [])

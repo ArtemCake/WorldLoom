@@ -56,6 +56,33 @@
                                                 без инициативы идут в конец своей фазы.
                                         </small>
                                 </p>
+
+                                <p>
+                                        <label for="combat-start-roll">
+                                                <input id="combat-start-roll" name="roll_initiative" type="checkbox"
+                                                       aria-describedby="combat-start-roll-help">
+                                                Бросить инициативу по правилам системы
+                                        </label>
+
+                                        <small id="combat-start-roll-help">
+                                                Сервер бросает инициативу участникам с листами персонажа по закреплённой
+                                                публикации правил и сохраняет броски в журнал сессии. Значения участников
+                                                без листов задаёт мастер. Доступно при расчёте порядка по инициативе.
+                                        </small>
+                                </p>
+
+                                <p>
+                                        <label for="combat-start-modifier">Модификатор инициативы</label>
+
+                                        <input id="combat-start-modifier" name="initiative_modifier" type="text" maxlength="60"
+                                               placeholder="attribute.код или stat.код"
+                                               aria-describedby="combat-start-modifier-help">
+
+                                        <small id="combat-start-modifier-help">
+                                                Ссылка показателя профиля, которая складывается с броском.
+                                                Без неё инициатива равна грани кубика.
+                                        </small>
+                                </p>
 				
 				<p>
 					<label for="combat-start-duration">Длительность раунда, секунд</label>

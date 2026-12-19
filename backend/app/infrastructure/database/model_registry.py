@@ -130,6 +130,10 @@ _MODEL_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
                 "backend.app.modules.games.models.npc_knowledge",
                 ("GameNpcKnowledge",),
         ),
+        (
+                "backend.app.modules.games.models.rollback",
+                ("GameRollback",),
+        ),
 
 	# Миры — лор и материалы окружения, независимые от игры.
 	(

@@ -9,7 +9,8 @@
          data-list-url="{{ request.url_for('list_games') }}"
          data-create-url="{{ request.url_for('create_game') }}"
          data-systems-url="{{ request.url_for('list_game_systems') }}"
-         data-claim-url="{{ request.url_for('claim_invite') }}" aria-busy="false">
+	 data-worlds-url="{{ request.url_for('list_worlds') }}"
+	 data-claim-url="{{ request.url_for('claim_invite') }}" aria-busy="false">
 	
 	<header class="lobby-page__header">
 		<h1>Мои игры</h1>
@@ -45,6 +46,11 @@
 			<label for="lobby-system-select">Игровая система</label>
 			<select id="lobby-system-select" name="system_id" required disabled>
 				<option value="">Загрузка…</option>
+			</select>
+			
+			<label for="lobby-world-select">Мир</label>
+			<select id="lobby-world-select" name="world_id" disabled>
+				<option value="">Сначала выберите игровую систему</option>
 			</select>
 			
 			<label for="lobby-game-privacy">Приватность</label>

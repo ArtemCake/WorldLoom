@@ -232,11 +232,13 @@ def compatibility(world: World, system_id: UUID | None) -> str:
 
 
 def assert_compatible(world: World, system_id: UUID) -> None:
-	"""Запретить закреплять за игрой мир другой системы."""
+	"""Запретить закреплять за игрой мир другой системы.
+
+	Диагностика без готового решения: интерфейс сам предлагает «изменить или
+	снять фильтр» (ТЗ §5), поэтому сервер только констатирует несовместимость.
+	"""
 	if compatibility(world, system_id) == "incompatible":
-		raise errors.WorldIncompatible(
-			"Мир относится к другой игровой системе; выберите совместимый мир или снимите привязку"
-		)
+		raise errors.WorldIncompatible("Мир относится к другой игровой системе")
 
 
 async def deactivate_world(session: AsyncSession, world_id: UUID, *, viewer_id: UUID | None = None, can_manage: bool = False) -> World:

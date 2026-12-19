@@ -97,3 +97,13 @@ export function renderSystems(select, systems) {
         select.replaceChildren(new Option('Нет доступных игровых систем', ''));
     }
 }
+
+export function renderWorlds(select, worlds) {
+    select.replaceChildren(new Option('Без мира', ''));
+
+    for (const world of worlds) {
+        select.add(new Option(world.name, world.id));
+    }
+
+    select.disabled = false;
+}

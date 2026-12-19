@@ -1,7 +1,8 @@
 // frontend/src/js/features/games/lobby.js
 
 import { requestGameJson } from './game-http.js';
-import { renderGames, renderSystems } from './lobby-view.js';
+import { renderGames, renderSystems, renderWorlds } from './lobby-view.js';
+import { normalizeWorldId, worldFilterHint } from './world-filter.js';
 import {showBoxMessage} from '../../shared/ui/message-box.js';
 
 const initializedRoots = new WeakSet();
@@ -13,6 +14,13 @@ function showMessage(box, text, isError = false) {
 
 function errorText(error) {
     return error instanceof Error ? error.message : 'Не удалось выполнить операцию.';
+}
+
+function operationErrorText(error) {
+    const base = errorText(error);
+    const hint = worldFilterHint(error);
+
+    return hint ? `${base} ${hint}`.trim() : base;
 }
 
 function requireList(value, label, textField) {
@@ -61,6 +69,7 @@ export function initLobby() {
     const createMessage = root.querySelector('[data-create-message]');
     const inviteMessage = root.querySelector('[data-invite-message]');
     const systemSelect = createForm.elements.namedItem('system_id');
+    const worldSelect = createForm.elements.namedItem('world_id');
     const tokenOutput = inviteForm.elements.namedItem('token_output');
     const inviteResult = root.querySelector('[data-invite-result]');
 
@@ -111,6 +120,33 @@ export function initLobby() {
         }
     }
 
+    async function loadWorlds() {
+        const systemId = String(systemSelect.value || '');
+
+        worldSelect.disabled = true;
+
+        if (!systemId) {
+            worldSelect.replaceChildren(new Option('Сначала выберите игровую систему', ''));
+            return;
+        }
+
+        worldSelect.replaceChildren(new Option('Загрузка…', ''));
+
+        try {
+            const data = await requestGameJson(`${root.dataset.worldsUrl}?system_id=${encodeURIComponent(systemId)}`);
+            const worlds = requireList(data, 'миры', 'name');
+
+            if (!root.isConnected) return;
+
+            renderWorlds(worldSelect, worlds);
+        } catch (error) {
+            if (!root.isConnected) return;
+
+            worldSelect.replaceChildren(new Option('Не удалось загрузить миры', ''));
+            showMessage(createMessage, errorText(error), true);
+        }
+    }
+
     async function perform(box, operation) {
         if (busy || !root.isConnected) return;
 
@@ -135,7 +171,7 @@ export function initLobby() {
             await operation();
         } catch (error) {
             if (root.isConnected) {
-                showMessage(box, errorText(error), true);
+                showMessage(box, operationErrorText(error), true);
             }
         } finally {
             busy = false;
@@ -165,6 +201,7 @@ export function initLobby() {
             title,
             description: String(fields.get('description') || '') || null,
             system_id: systemId,
+            world_id: normalizeWorldId(fields.get('world_id')),
             privacy_level: fields.get('privacy_level'),
             is_homebrew_allowed: fields.has('is_homebrew_allowed')
         };
@@ -308,6 +345,11 @@ export function initLobby() {
         }
     });
 
+    systemSelect.addEventListener('change', () => {
+        void loadWorlds();
+    });
+
     void loadGames();
     void loadSystems();
+    void loadWorlds();
 }

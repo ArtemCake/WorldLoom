@@ -34,6 +34,7 @@ from backend.app.modules.game_systems.schemas.game_system_versions import (
     GameSystemTextVersionPage,
     GameSystemTextVersionRead,
 )
+from backend.app.modules.game_systems.services import element_lock_service
 
 _SYSTEMS = GameSystem.__table__
 _DRAFTS = GameSystemTextDraft.__table__
@@ -181,8 +182,15 @@ async def update_text_draft(
     session: AsyncSession,
     system_id: UUID,
     data: GameSystemTextDraftUpdate,
+    *,
+    actor_id: UUID | None = None,
 ) -> GameSystemTextDraftRead:
-    """Заменить текст черновика с проверкой ревизии."""
+    """Заменить текст черновика с проверкой ревизии.
+
+    Пока текст удерживает другой редактор (сессионная блокировка элемента,
+    ПР-07), запись отклоняется: проверка идёт до блокировки строки черновика,
+    чтобы проигравший редактор не ждал чужой транзакции.
+    """
     data = GameSystemTextDraftUpdate.model_validate(
         data.model_dump(mode="python")
     )
@@ -193,6 +201,12 @@ async def update_text_draft(
     # сериализуем блокировкой строки черновика. Иначе правка текста ждала бы
     # правку механики, хотя это разные элементы одного черновика (ТЗ §4.1).
     await _get_system(session, system_id, write=False)
+    await element_lock_service.require_editable(
+        session,
+        system_id,
+        element_lock_service.ELEMENT_TEXT,
+        actor_id,
+    )
     draft = await _find_text_draft(session, system_id, write=True)
 
     if draft is None:

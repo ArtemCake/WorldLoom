@@ -235,5 +235,22 @@ export const gameStateApi = Object.freeze({
 
     deleteMessage(sessionId, chatId, messageId) {
         return requestGameJson(sessionPath(sessionId, `chats/${encodeId(chatId)}/messages/${encodeId(messageId)}`), { method: 'DELETE' });
+    },
+
+    // ------------------------------------------------------------------ //
+    //  Откат сессии (ТЗ §8, ПР-24)
+    // ------------------------------------------------------------------ //
+
+    rollbackSession(sessionId, payload) {
+        const messageId = payload?.before_message_id;
+
+        if (typeof messageId !== 'string' || !messageId.trim()) {
+            throw new GameRequestError('Не указано действие, к которому откатывается сессия.');
+        }
+
+        return requestGameJson(sessionPath(sessionId, 'rollback'), {
+            method: 'POST',
+            body: { before_message_id: messageId.trim() }
+        });
     }
 });

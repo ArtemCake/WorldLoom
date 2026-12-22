@@ -273,6 +273,14 @@ export function validateStep(data) {
 
     validatePerception(data.perception);
 
+    if (data.messages === undefined) {
+        data.messages = [];
+    }
+
+    if (!Array.isArray(data.messages) || data.messages.some((item) => typeof item !== 'string')) {
+        throw new Error('Сервер вернул сообщения мастера в неподдерживаемом виде.');
+    }
+
     return data;
 }
 
@@ -312,6 +320,12 @@ export function describePerception(perception) {
     });
 
     return `Восприятие доступно: замечено ${tokens.length}. ${names.join(' ')}`;
+}
+
+export function describeMessages(messages) {
+    if (!Array.isArray(messages) || messages.length === 0) return '';
+
+    return `Сообщения мастера: ${messages.join(' ')}`;
 }
 
 export function describeStatus(status) {

@@ -39,6 +39,7 @@ from backend.app.modules.games.schemas.npc_behaviour import (
     RoutePoint,
 )
 from backend.app.modules.games.services.npc_behaviour_service import (
+    MAX_STEP_MESSAGES,
     add_knowledge,
     create_behaviour,
     delete_behaviour,
@@ -817,6 +818,82 @@ class NpcBehaviourTests(PostgresTestCase):
                 )
 
     # ------------------------------------------------------------------ #
+    #  Сообщения мастера в шаге (ТЗ §6.4, ПР-18)
+    # ------------------------------------------------------------------ #
+
+    async def test_master_note_is_conveyed_in_step(self):
+        await self._create()
+
+        async with self.sessions() as session:
+            await add_knowledge(
+                session, self.game_id, self.npc_id, self.master_id,
+                NpcKnowledgeCreate(kind="note", text="Слышал шаги у ворот"),
+            )
+            await session.commit()
+
+        async with self.sessions() as session:
+            result = await step_behaviour(session, self.game_id, self.npc_id, self.master_id)
+            await session.commit()
+
+        self.assertEqual(result["messages"], ["Слышал шаги у ворот"])
+
+    async def test_master_position_knowledge_not_in_step_messages(self):
+        await self._create()
+
+        async with self.sessions() as session:
+            await add_knowledge(
+                session, self.game_id, self.npc_id, self.master_id,
+                NpcKnowledgeCreate(kind="target_position", target_token_id=self.enemy_token_id),
+            )
+            await session.commit()
+
+        async with self.sessions() as session:
+            result = await step_behaviour(session, self.game_id, self.npc_id, self.master_id)
+            await session.commit()
+
+        # Позиция цели становится памятью, а не сообщением в шаге.
+        self.assertEqual(result["messages"], [])
+
+    async def test_step_messages_follow_note_limit(self):
+        await self._create()
+
+        async with self.sessions() as session:
+            for index in range(MAX_STEP_MESSAGES + 5):
+                await add_knowledge(
+                    session, self.game_id, self.npc_id, self.master_id,
+                    NpcKnowledgeCreate(kind="note", text=f"Заметка {index}"),
+                )
+            await session.commit()
+
+        async with self.sessions() as session:
+            result = await step_behaviour(session, self.game_id, self.npc_id, self.master_id)
+            await session.commit()
+
+        # В шаг попадают не все заметки, а не больше предела шага.
+        self.assertEqual(len(result["messages"]), MAX_STEP_MESSAGES)
+
+    async def test_step_does_not_move_token(self):
+        # Шаг автоматики фиксирует решение, но не двигает фишку: перемещение
+        # применяет мастер (ТЗ §6.4, ПР-18).
+        await self._create(profile="patrol", route=[RoutePoint(grid_x=0, grid_y=0), RoutePoint(grid_x=3, grid_y=3)])
+        await self._move(self.enemy_token_id, 4, 4)
+
+        async with self.sessions() as session:
+            result = await step_behaviour(session, self.game_id, self.npc_id, self.master_id)
+            await session.commit()
+
+        self.assertEqual(result["decision"]["action"], "patrol_next")
+        self.assertEqual((result["decision"]["grid_x"], result["decision"]["grid_y"]), (3, 3))
+
+        async with self.sessions() as session:
+            token = (
+                await session.execute(select(SceneToken).where(SceneToken.id == self.npc_token_id))
+            ).scalar_one()
+
+        # Фишка осталась на месте (0,0): автоматика её не двигает.
+        self.assertEqual((token.grid_x, token.grid_y), (0, 0))
+
+    # ------------------------------------------------------------------ #
     #  Автозапуск шага событием раунда
     # ------------------------------------------------------------------ #
 
@@ -830,6 +907,23 @@ class NpcBehaviourTests(PostgresTestCase):
 
         self.assertEqual([step["status"] for step in steps], ["active"])
         self.assertEqual(steps[0]["decision"]["action"], "alert")
+
+    async def test_step_automatic_includes_master_messages(self):
+        await self._create()
+
+        async with self.sessions() as session:
+            await add_knowledge(
+                session, self.game_id, self.npc_id, self.master_id,
+                NpcKnowledgeCreate(kind="note", text="Держись под стеной"),
+            )
+            await session.commit()
+
+        async with self.sessions() as session:
+            steps = await step_automatic(session, self.game_id, self.master_id)
+            await session.commit()
+
+        self.assertEqual(len(steps), 1)
+        self.assertEqual(steps[0]["messages"], ["Держись под стеной"])
 
     async def test_step_automatic_for_session_resolves_game(self):
         await self._create(profile="guard")

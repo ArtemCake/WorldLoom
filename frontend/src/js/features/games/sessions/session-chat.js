@@ -83,7 +83,7 @@ function renderChannels(select, channels, selectedId) {
     }
 }
 
-function renderMessages(list, empty, messages) {
+function renderMessages(list, empty, messages, canRollback = false) {
     const fragment = document.createDocumentFragment();
 
     for (const msg of messages) {
@@ -119,6 +119,17 @@ function renderMessages(list, empty, messages) {
         body.textContent = msg.content;
 
         item.append(header, body);
+
+        // Откат доступен мастеру открытой сессии: якорь — выбранное действие.
+        if (canRollback) {
+            const rollback = document.createElement('button');
+            rollback.type = 'button';
+            rollback.className = 'btn btn-outline-danger session-chat__rollback';
+            rollback.dataset.rollbackMessageId = msg.id;
+            rollback.textContent = 'Откатить до этого действия';
+            item.append(rollback);
+        }
+
         fragment.append(item);
     }
 
@@ -146,6 +157,7 @@ function initPanel(root) {
     const textarea = form?.querySelector('[name="content"]');
     const canPost = root.dataset.sessionActive === 'true';
     const isMaster = root.dataset.isMaster === 'true';
+    const canRollback = isMaster && canPost;
 
     if (!sessionId || !select || !refresh || !messageEl || !list || !empty || !form || !fieldset || !textarea) return;
 
@@ -219,7 +231,7 @@ function initPanel(root) {
 
             const valid = data.map((msg) => validateMessage(msg));
             messages = valid;
-            renderMessages(list, empty, messages);
+            renderMessages(list, empty, messages, canRollback);
         } catch (error) {
             if (!root.isConnected) return;
             showMessage('Сообщения не загружены. ' + errorText(error), true);
@@ -342,12 +354,46 @@ function initPanel(root) {
 
             const msg = validateMessage(data);
             messages = [msg, ...messages].slice(0, MAX_RECENT);
-            renderMessages(list, empty, messages);
+            renderMessages(list, empty, messages, canRollback);
             showMessage('Сообщение отправлено.');
             clearCompose();
         } catch (error) {
             if (!root.isConnected) return;
             showMessage('Сообщение не отправлено. ' + errorText(error), true);
+        } finally {
+            setBusy(false);
+        }
+    });
+
+    // Откат сессии до выбранного действия
+    list.addEventListener('click', async (event) => {
+        const target = event.target instanceof Element
+            ? event.target.closest('[data-rollback-message-id]')
+            : null;
+        if (!target || !canRollback || busy) return;
+
+        const messageId = target.dataset.rollbackMessageId;
+        if (!messageId) return;
+
+        const confirmed = confirm(
+            'Откатить сессию до выбранного действия? Игровые реплики после него будут удалены. '
+            + 'Действие необратимо.'
+        );
+        if (!confirmed) return;
+
+        setBusy(true);
+        showMessage('');
+
+        try {
+            await gameStateApi.rollbackSession(sessionId, { before_message_id: messageId });
+
+            if (!root.isConnected) return;
+
+            showMessage('Сессия откатана.');
+            await loadMessages();
+        } catch (error) {
+            if (!root.isConnected) return;
+            showMessage('Откат не выполнен. ' + errorText(error), true);
         } finally {
             setBusy(false);
         }

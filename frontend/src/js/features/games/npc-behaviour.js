@@ -5,6 +5,7 @@ import {
     buildKnowledgePayload,
     buildPayload,
     describeDecision,
+    describeMessages,
     describePerception,
     describeStatus,
     formatRoute,
@@ -529,7 +530,10 @@ function initPanel(root) {
 
             validateStep(data);
 
-            result.textContent = `Состояние: ${describeStatus(data.status)}. ${describeDecision(data.decision)} ${describePerception(data.perception)}`;
+            const messages = describeMessages(data.messages);
+            const suffix = messages ? ` ${messages}.` : '';
+
+            result.textContent = `Состояние: ${describeStatus(data.status)}. ${describeDecision(data.decision)} ${describePerception(data.perception)}${suffix}`;
 
             await loadBehaviours();
             showMessage('Шаг автоматики выполнен.');

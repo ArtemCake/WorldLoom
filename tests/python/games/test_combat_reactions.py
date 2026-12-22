@@ -36,6 +36,7 @@ from backend.app.modules.games.models.lobby import (
     Session as GameSession,
 )
 from backend.app.modules.games.schemas.combat import (
+    ReactionConditionUpdate,
     ReactionDecision,
     ReactionWindowCreate,
 )
@@ -51,6 +52,7 @@ from backend.app.modules.games.services.reaction_service import (
     decide_reaction,
     list_reactions,
     open_reaction,
+    update_pending_reaction,
 )
 from tests.python.rules.pg_support import (
     PostgresTestCase,
@@ -848,6 +850,171 @@ class CombatReactionsTests(PostgresTestCase):
 
         self.assertEqual(state["order_mode"], "grouped")
         self.assertEqual(state["pending_reaction"]["reactor"], "Герой")
+
+    # ------------------------------------------------------------------ #
+    #  Смена условий реакции (ТЗ §15.2, ПР-52)
+    # ------------------------------------------------------------------ #
+
+    async def test_update_pending_reaction_changes_trigger(self):
+        """Мастер меняет действующее условие открытого окна реакции."""
+        async with self.sessions() as session:
+            await start_combat(session, self.session_id, self.master_id, _COMBATANTS)
+            await session.commit()
+
+        async with self.sessions() as session:
+            window = await open_reaction(
+                session, self.session_id, self.master_id,
+                ReactionWindowCreate(reactor="Герой", trigger="провоцирующая атака"),
+            )
+            await session.commit()
+            window_id = window.id
+
+        async with self.sessions() as session:
+            updated = await update_pending_reaction(
+                session, self.session_id, self.master_id, window_id,
+                ReactionConditionUpdate(trigger="угроза союзнику"),
+            )
+            await session.commit()
+
+        self.assertEqual(updated.trigger, "угроза союзнику")
+        self.assertEqual(updated.status, "pending")
+        self.assertIsNone(updated.decided_at)
+
+        async with self.sessions() as session:
+            stored = (
+                await session.execute(
+                    select(CombatReactionWindow).where(CombatReactionWindow.id == window_id)
+                )
+            ).scalar_one()
+
+        self.assertEqual(stored.trigger, "угроза союзнику")
+
+    async def test_update_pending_reaction_denied_for_non_master(self):
+        async with self.sessions() as session:
+            await start_combat(session, self.session_id, self.master_id, _COMBATANTS)
+            await session.commit()
+
+        async with self.sessions() as session:
+            window = await open_reaction(
+                session, self.session_id, self.master_id,
+                ReactionWindowCreate(reactor="Герой", trigger="атака"),
+            )
+            await session.commit()
+            window_id = window.id
+
+        async with self.sessions() as session:
+            with self.assertRaises(GameAccessDenied):
+                await update_pending_reaction(
+                    session, self.session_id, self.player_id, window_id,
+                    ReactionConditionUpdate(trigger="другая атака"),
+                )
+
+    async def test_update_pending_reaction_requires_open_window(self):
+        """Условия меняются только у открытого окна: закрытое даёт конфликт."""
+        async with self.sessions() as session:
+            await start_combat(session, self.session_id, self.master_id, _COMBATANTS)
+            await session.commit()
+
+        async with self.sessions() as session:
+            window = await open_reaction(
+                session, self.session_id, self.master_id,
+                ReactionWindowCreate(reactor="Герой", trigger="атака"),
+            )
+            await session.commit()
+            window_id = window.id
+
+        async with self.sessions() as session:
+            await decide_reaction(
+                session, self.session_id, self.master_id, window_id,
+                ReactionDecision(accepted=True),
+            )
+            await session.commit()
+
+        async with self.sessions() as session:
+            with self.assertRaises(GameStateConflict):
+                await update_pending_reaction(
+                    session, self.session_id, self.master_id, window_id,
+                    ReactionConditionUpdate(trigger="после решения"),
+                )
+
+    async def test_update_pending_reaction_does_not_duplicate_window(self):
+        """Смена условия не плодит окна: повторная доставка команды после
+        переподключения не приводит к двойному расходу (ТЗ §15.2, ПР-52)."""
+        async with self.sessions() as session:
+            await start_combat(session, self.session_id, self.master_id, _COMBATANTS)
+            await session.commit()
+
+        async with self.sessions() as session:
+            window = await open_reaction(
+                session, self.session_id, self.master_id,
+                ReactionWindowCreate(reactor="Герой", trigger="атака"),
+            )
+            await session.commit()
+            window_id = window.id
+
+        # Повторная доставка той же команды смены условия (переподключение).
+        async with self.sessions() as session:
+            await update_pending_reaction(
+                session, self.session_id, self.master_id, window_id,
+                ReactionConditionUpdate(trigger="новая атака"),
+            )
+            await session.commit()
+
+        async with self.sessions() as session:
+            await update_pending_reaction(
+                session, self.session_id, self.master_id, window_id,
+                ReactionConditionUpdate(trigger="ещё новая атака"),
+            )
+            await session.commit()
+
+        async with self.sessions() as session:
+            windows = (
+                await session.execute(select(CombatReactionWindow))
+            ).scalars().all()
+
+        self.assertEqual(len(windows), 1)
+
+        async with self.sessions() as session:
+            stored = (
+                await session.execute(
+                    select(CombatReactionWindow).where(CombatReactionWindow.id == window_id)
+                )
+            ).scalar_one()
+
+        self.assertEqual(stored.trigger, "ещё новая атака")
+        self.assertEqual(stored.status, "pending")
+
+    async def test_reaction_can_be_reopened_after_decline(self):
+        """Передача команды после отказа: окно открывается заново (ТЗ §15.2, ПР-52)."""
+        async with self.sessions() as session:
+            await start_combat(session, self.session_id, self.master_id, _COMBATANTS)
+            await session.commit()
+
+        async with self.sessions() as session:
+            window = await open_reaction(
+                session, self.session_id, self.master_id,
+                ReactionWindowCreate(reactor="Орк", trigger="атака"),
+            )
+            await session.commit()
+            window_id = window.id
+
+        async with self.sessions() as session:
+            await decide_reaction(
+                session, self.session_id, self.master_id, window_id,
+                ReactionDecision(accepted=False),
+            )
+            await session.commit()
+
+        # После отказа действие не приостановлено: новая команда доставляется.
+        async with self.sessions() as session:
+            reopened = await open_reaction(
+                session, self.session_id, self.master_id,
+                ReactionWindowCreate(reactor="Орк", trigger="повторная атака"),
+            )
+            await session.commit()
+
+        self.assertEqual(reopened.status, "pending")
+        self.assertNotEqual(reopened.id, window_id)
 
     # ------------------------------------------------------------------ #
     #  Границы схемы

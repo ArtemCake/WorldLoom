@@ -7,6 +7,7 @@ import {
     buildKnowledgePayload,
     buildPayload,
     describeDecision,
+    describeMessages,
     describePerception,
     describeStatus,
     formatRoute,
@@ -207,6 +208,12 @@ test('восприятие и шаг: форма ответа проверяет
 
     assert.equal(validateStep({ status: 'active', decision: { action: 'idle', reason: 'idle_profile' }, perception: tokens }).status, 'active');
     assert.throws(() => validateStep({ status: 'sleeping', decision: {}, perception: perception() }), /шаг автоматики/);
+
+    // Сообщения мастера: отсутствие поля допустимо, неверный тип — нет.
+    assert.deepEqual(validateStep({ status: 'active', decision: { action: 'idle' }, perception: perception() }).messages, []);
+    assert.deepEqual(validateStep({ status: 'active', decision: { action: 'idle' }, perception: perception(), messages: ['Иди к воротам'] }).messages, ['Иди к воротам']);
+    assert.throws(() => validateStep({ status: 'active', decision: { action: 'idle' }, perception: perception(), messages: 'строка' }), /сообщения мастера/);
+    assert.throws(() => validateStep({ status: 'active', decision: { action: 'idle' }, perception: perception(), messages: [1] }), /сообщения мастера/);
 });
 
 // --- Показ результата в тексте -------------------------------------------- //
@@ -218,6 +225,12 @@ test('решение автоматики описывается по-челов
     );
     assert.equal(describeDecision(null), 'Решение не получено.');
     assert.equal(describeDecision({ action: 'unknown_action' }), 'Действие «unknown_action»');
+});
+
+test('сообщения мастера описываются в шаге', () => {
+    assert.equal(describeMessages(['Иди к воротам', 'Бди вход']), 'Сообщения мастера: Иди к воротам Бди вход');
+    assert.equal(describeMessages([]), '');
+    assert.equal(describeMessages(null), '');
 });
 
 test('восприятие описывает замеченные токены', () => {

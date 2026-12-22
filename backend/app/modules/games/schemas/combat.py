@@ -59,6 +59,20 @@ class ReactionDecision(BaseModel):
     decision: str | None = Field(default=None, max_length=500)
 
 
+class ReactionConditionUpdate(BaseModel):
+    """Смена действующего условия открытого окна реакции (ТЗ §15.2, ПР-52).
+
+    Мастер меняет условие (триггер), вызвавшее реакцию, пока окно остаётся
+    открытым: действие по-прежнему приостановлено до решения. Смена условия
+    не создаёт нового окна и не затрагивает решение — повторная доставка
+    команды не приводит к двойному расходу.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    trigger: str = Field(min_length=1, max_length=200)
+
+
 class CombatantAdd(BaseModel):
     """Добавление участника в середину очереди без сброса текущего хода."""
 

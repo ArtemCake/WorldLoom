@@ -179,3 +179,5 @@ class NpcStepRead(BaseModel):
 	status: NpcStatus
 	decision: dict
 	perception: NpcPerceptionRead
+	#: Сообщения мастера (заметки), которые НПС получает на шаге (ТЗ §6.4).
+	messages: list[str] = Field(default_factory=list)

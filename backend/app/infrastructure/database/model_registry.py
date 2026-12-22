@@ -71,6 +71,12 @@ _MODEL_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 		),
 	),
 	(
+		"backend.app.modules.game_systems.models.element_lock",
+		(
+			"GameSystemElementLock",
+		),
+	),
+	(
 		"backend.app.modules.game_systems.models.system_versions",
 		(
 			"GameSystemTextDraft",

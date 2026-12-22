@@ -14,7 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.app.modules.games.dependencies import ActorId, OperationSession, WRITE_DEPENDENCIES, write_operation
 from backend.app.modules.games.schemas.combat import (CombatantAdd, CombatEventCreate, CombatEventDecision,
         CombatOutcomeCreate, CombatOutcomeDecision,
-        OrderMode, OrderSort, ReactionDecision, ReactionWindowCreate, RoundDurationIn, TurnOrderReplace)
+        OrderMode, OrderSort, ReactionConditionUpdate, ReactionDecision, ReactionWindowCreate, RoundDurationIn,
+        TurnOrderReplace)
 from backend.app.modules.games.schemas.dice import DiceRollIn, DiceRollRead, GameCheckIn
 from backend.app.modules.games.schemas.game_state import (
 	TokenCreate, TokenMove, TokenRead, TokenUpdate, TurnOrderCreate,
@@ -315,6 +316,13 @@ async def open_reaction(session_id: UUID, data: ReactionWindowCreate, actor_id: 
 async def decide_reaction(session_id: UUID, window_id: UUID, data: ReactionDecision, actor_id: ActorId,
 		session: OperationSession) -> JSONResponse:
 	operation = reaction_service.decide_reaction(session, session_id, actor_id, window_id, data)
+	return await write_operation(session, operation, _reaction_response)
+
+@router.patch("/{session_id}/reactions/{window_id}", operation_id="updateReactionCondition",
+		dependencies=WRITE_DEPENDENCIES)
+async def update_reaction_condition(session_id: UUID, window_id: UUID, data: ReactionConditionUpdate,
+		actor_id: ActorId, session: OperationSession) -> JSONResponse:
+	operation = reaction_service.update_pending_reaction(session, session_id, actor_id, window_id, data)
 	return await write_operation(session, operation, _reaction_response)
 
 @router.post("/{session_id}/combat/end", status_code=204, operation_id="endCombat", dependencies=WRITE_DEPENDENCIES)

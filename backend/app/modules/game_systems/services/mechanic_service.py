@@ -30,6 +30,7 @@ from backend.app.modules.game_systems.models.system_versions import (
 from backend.app.modules.game_systems.rules.rules_engine import (
     validate_rules_profile,
 )
+from backend.app.modules.game_systems.services import element_lock_service
 from backend.app.modules.game_systems.schemas.game_system_versions import (
     SystemMechanicContent,
     GameSystemMechanicDraftCreate,
@@ -209,8 +210,15 @@ async def update_mechanic_draft(
     session: AsyncSession,
     system_id: UUID,
     data: GameSystemMechanicDraftUpdate,
+    *,
+    actor_id: UUID | None = None,
 ) -> GameSystemMechanicDraftRead:
-    """Заменить механику черновика с проверкой ревизии."""
+    """Заменить механику черновика с проверкой ревизии.
+
+    Пока механика удерживает другой редактор (сессионная блокировка элемента,
+    ПР-07), запись отклоняется: проверка идёт до блокировки строки черновика,
+    чтобы проигравший редактор не ждал чужой транзакции.
+    """
     data = GameSystemMechanicDraftUpdate.model_validate(
         data.model_dump(mode="python")
     )
@@ -221,6 +229,12 @@ async def update_mechanic_draft(
     # сериализуем блокировкой строки черновика. Иначе правка механики ждала
     # бы правку текста, хотя это разные элементы одного черновика (ТЗ §4.1).
     await _get_system(session, system_id, write=False)
+    await element_lock_service.require_editable(
+        session,
+        system_id,
+        element_lock_service.ELEMENT_MECHANIC,
+        actor_id,
+    )
     draft = await _find_mechanic_draft(session, system_id, write=True)
 
     if draft is None:

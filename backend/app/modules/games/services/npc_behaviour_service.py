@@ -50,6 +50,9 @@ from backend.app.modules.maps.services.map_hex_service import (get_visibility_se
 #: Предел числа токенов, о которых сообщает снимок восприятия.
 MAX_PERCEIVED_TOKENS = 200
 
+#: Предел сообщений мастера, которые попадают в контекст шага НПС.
+MAX_STEP_MESSAGES = 20
+
 
 @dataclass(frozen=True)
 class _SceneContext:
@@ -611,7 +614,8 @@ async def step_behaviour(session: AsyncSession, game_id: UUID, npc_id: UUID, act
 	"""Шаг автоматики: решение, состояние и снимок собственного восприятия.
 
 	Вручную ведомый НПС и НПС без размещения ждут мастера. Автоматика не
-	двигает фишки: перемещение применяет мастер по решению.
+	двигает фишки: перемещение применяет мастер по решению. В ответ входят
+	сообщения мастера (заметки), которые НПС получает на шаге.
 	"""
 	await _require_master(session, game_id, actor_id, lock=True)
 	behaviour = await _get_behaviour(session, game_id, npc_id, lock=True)
@@ -634,12 +638,14 @@ async def step_behaviour(session: AsyncSession, game_id: UUID, npc_id: UUID, act
 	behaviour.status = status
 	behaviour.last_decision_json = decision
 	behaviour.last_known_json = _remember_target(behaviour, perception, decision)
+	messages = await _master_note_texts(session, game_id, npc_id)
 	await session.flush()
 	await session.refresh(behaviour)
 	return {
 		"status": behaviour.status,
 		"decision": decision,
 		"perception": _perception_view(perception).model_dump(),
+		"messages": messages,
 	}
 
 
@@ -668,6 +674,35 @@ def _remember_target(behaviour: GameNpcBehaviour, perception: _Perception, decis
 		}
 
 	return behaviour.last_known_json
+
+
+async def _master_note_texts(session: AsyncSession, game_id: UUID, npc_id: UUID) -> list[str]:
+	"""Текстовые сообщения мастера (заметки), которые НПС получает на шаге.
+
+	Заметка не расширяет восприятие и не меняет решение: она входит в контекст
+	шага, чтобы НПС действовал «в рамках сообщений от мастера» (ТЗ §6.4).
+	Возвращаются самые свежие заметки, не больше предела шага.
+	"""
+	result = await session.execute(
+		select(GameNpcKnowledge.payload_json)
+		.where(
+			GameNpcKnowledge.game_id == game_id,
+			GameNpcKnowledge.npc_id == npc_id,
+			GameNpcKnowledge.kind == "note",
+		)
+		.order_by(GameNpcKnowledge.created_at.desc(), GameNpcKnowledge.id)
+		.limit(MAX_STEP_MESSAGES)
+	)
+
+	texts: list[str] = []
+
+	for payload in result.scalars().all():
+		text = payload.get("text") if isinstance(payload, dict) else None
+
+		if isinstance(text, str) and text:
+			texts.append(text)
+
+	return texts
 
 
 async def add_knowledge(session: AsyncSession, game_id: UUID, npc_id: UUID, actor_id: UUID,
@@ -755,7 +790,8 @@ async def step_automatic(session: AsyncSession, game_id: UUID, actor_id: UUID) -
 	"""Шаг всех автоматических НПС игры: событие раунда двигает их решения.
 
 	Автоматика по-прежнему не перемещает фишки: она фиксирует решение и
-	память, а перемещение применяет мастер. Ручные НПС не трогаются.
+	память, а перемещение применяет мастер. Ручные НПС не трогаются. В каждый
+	шаг входят сообщения мастера (заметки), полученные этим НПС.
 	"""
 	await _require_master(session, game_id, actor_id, lock=True)
 	result = await session.execute(
@@ -778,7 +814,13 @@ async def step_automatic(session: AsyncSession, game_id: UUID, actor_id: UUID) -
 		behaviour.status = status
 		behaviour.last_decision_json = decision
 		behaviour.last_known_json = _remember_target(behaviour, perception, decision)
-		steps.append({"npc_id": str(behaviour.npc_id), "status": status, "decision": decision})
+		messages = await _master_note_texts(session, game_id, behaviour.npc_id)
+		steps.append({
+			"npc_id": str(behaviour.npc_id),
+			"status": status,
+			"decision": decision,
+			"messages": messages,
+		})
 
 	await session.flush()
 	return steps

@@ -33,6 +33,8 @@ from backend.app.modules.game_systems.schemas.rules.rule_engine_removal import R
 from backend.app.modules.game_systems.schemas.rules.rule_engines import (RuleEngineActivityUpdate, RuleEngineCreate, RuleEngineDelete, RuleEngineDeleteRead, RuleEngineDraftRead,
                                                                          RuleEngineDraftUpdate, RuleEngineEditorRead, RuleEnginePage, RuleEnginePublish, RuleEngineRead, RuleEngineVersionPage, RuleEngineVersionRead)
 from backend.app.modules.game_systems.services import editor_service
+from backend.app.modules.game_systems.services import element_lock_service
+from backend.app.modules.game_systems.schemas.element_lock import GameSystemElementLockAcquire, GameSystemElementLockRead
 from backend.app.modules.game_systems.services import mechanic_service
 from backend.app.modules.game_systems.services import text_service
 from backend.app.modules.game_systems.services import version_service
@@ -487,11 +489,12 @@ async def create_text_draft(system_id: UUID, data: GameSystemTextDraftCreate, re
 
 @router.patch("/game-systems/{system_id}/text/draft", response_model=GameSystemTextDraftRead, operation_id="adminUpdateGameSystemTextDraft",
 	dependencies=[Depends(enforce_csrf)])
-async def update_text_draft(system_id: UUID, data: GameSystemTextDraftUpdate, response: Response, session: SessionDependency) -> GameSystemTextDraftRead:
+async def update_text_draft(system_id: UUID, data: GameSystemTextDraftUpdate, response: Response, session: SessionDependency,
+	actor_id: ActorDependency) -> GameSystemTextDraftRead:
 	response.headers["Cache-Control"] = "no-store"
 
 	async with _rules_operation(session, write=True):
-		return await text_service.update_text_draft(session, system_id, data)
+		return await text_service.update_text_draft(session, system_id, data, actor_id=actor_id)
 
 
 @router.post("/game-systems/{system_id}/text/publish", response_model=GameSystemTextVersionRead, status_code=201, operation_id="adminPublishGameSystemText",
@@ -551,11 +554,12 @@ async def create_mechanic_draft(system_id: UUID, data: GameSystemMechanicDraftCr
 
 @router.patch("/game-systems/{system_id}/mechanic/draft", response_model=GameSystemMechanicDraftRead, operation_id="adminUpdateGameSystemMechanicDraft",
 	dependencies=[Depends(enforce_csrf)])
-async def update_mechanic_draft(system_id: UUID, data: GameSystemMechanicDraftUpdate, response: Response, session: SessionDependency) -> GameSystemMechanicDraftRead:
+async def update_mechanic_draft(system_id: UUID, data: GameSystemMechanicDraftUpdate, response: Response, session: SessionDependency,
+	actor_id: ActorDependency) -> GameSystemMechanicDraftRead:
 	response.headers["Cache-Control"] = "no-store"
 
 	async with _rules_operation(session, write=True):
-		return await mechanic_service.update_mechanic_draft(session, system_id, data)
+		return await mechanic_service.update_mechanic_draft(session, system_id, data, actor_id=actor_id)
 
 
 @router.post("/game-systems/{system_id}/mechanic/publish", response_model=GameSystemMechanicVersionRead, status_code=201, operation_id="adminPublishGameSystemMechanic",
@@ -590,6 +594,41 @@ async def get_mechanic_version(system_id: UUID, version_id: UUID, response: Resp
 
 	async with _rules_operation(session, write=False):
 		return await mechanic_service.get_mechanic_version(session, system_id, version_id, active_only=False)
+
+
+# --------------------------------------------------------------------------- #
+# Сессионные блокировки элемента черновика (ПР-07, ОЭ-12).
+# --------------------------------------------------------------------------- #
+
+@router.get("/game-systems/{system_id}/locks/{element}", response_model=GameSystemElementLockRead | None,
+	operation_id="adminGetGameSystemElementLock")
+async def get_element_lock(system_id: UUID, element: str, response: Response, session: SessionDependency) -> GameSystemElementLockRead | None:
+	response.headers["Cache-Control"] = "no-store"
+
+	async with _rules_operation(session, write=False):
+		return await element_lock_service.get_state(session, system_id, element)
+
+
+@router.put("/game-systems/{system_id}/locks/{element}", response_model=GameSystemElementLockRead,
+	operation_id="adminAcquireGameSystemElementLock", dependencies=[Depends(enforce_csrf)])
+async def acquire_element_lock(system_id: UUID, element: str, data: GameSystemElementLockAcquire, response: Response,
+	session: SessionDependency, actor_id: ActorDependency) -> GameSystemElementLockRead:
+	response.headers["Cache-Control"] = "no-store"
+
+	async with _rules_operation(session, write=True):
+		return await element_lock_service.acquire(session, system_id, element, actor_id, data.hold_seconds)
+
+
+@router.delete("/game-systems/{system_id}/locks/{element}", status_code=204,
+	operation_id="adminReleaseGameSystemElementLock", dependencies=[Depends(enforce_csrf)])
+async def release_element_lock(system_id: UUID, element: str, response: Response, session: SessionDependency,
+	actor_id: ActorDependency) -> Response:
+	response.headers["Cache-Control"] = "no-store"
+
+	async with _rules_operation(session, write=True):
+		await element_lock_service.release(session, system_id, element, actor_id)
+
+	return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 # --------------------------------------------------------------------------- #

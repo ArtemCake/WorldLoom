@@ -21,7 +21,11 @@ from sqlalchemy.orm import lazyload
 from backend.app.modules.games import errors
 from backend.app.modules.games.models.combat import CombatReactionWindow, REACTION_STATUSES
 from backend.app.modules.games.models.lobby import InitiativeTracker
-from backend.app.modules.games.schemas.combat import ReactionDecision, ReactionWindowCreate
+from backend.app.modules.games.schemas.combat import (
+    ReactionConditionUpdate,
+    ReactionDecision,
+    ReactionWindowCreate,
+)
 from backend.app.modules.games.services import game_state_access as access
 
 
@@ -184,6 +188,37 @@ async def decide_reaction(
     window.decision = data.decision
     window.decided_by = actor_id
     window.decided_at = datetime.now(timezone.utc)
+    await session.flush()
+    return window
+
+
+async def update_pending_reaction(
+    session: AsyncSession,
+    session_id: UUID,
+    actor_id: UUID,
+    window_id: UUID,
+    data: ReactionConditionUpdate,
+) -> CombatReactionWindow:
+    """Смена действующего условия открытого окна реакции (ТЗ §15.2, ПР-52).
+
+    Мастер меняет триггер, вызвавший реакцию, пока окно остаётся открытым:
+    действие по-прежнему приостановлено до решения. Смена условия не создаёт
+    нового окна и не затрагивает решение — повторная доставка команды не
+    приводит к двойному расходу.
+    """
+    await access.get_session_context(
+        session, session_id, actor_id,
+        write=True, master_only=True, require_active=True,
+    )
+    window = await _get_window(session, window_id, lock=True)
+
+    if window.session_id != session_id:
+        raise errors.GameNotFound("Окно реакции не найдено")
+
+    if window.status != "pending":
+        raise errors.GameStateConflict("Условия можно менять только у открытого окна реакции")
+
+    window.trigger = data.trigger
     await session.flush()
     return window
 

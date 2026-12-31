@@ -38,7 +38,12 @@
 			<dd>{{ "Разрешён" if game.is_homebrew_allowed else "Не разрешён" }}</dd>
 		</dl>
 		
-		<a href="{{ request.url_for('game_play_page_get', game_id=game.id) }}" class="btn btn-primary">К игровым сессиям</a>
+		<div class="lobby-card__actions">
+			<a href="{{ request.url_for('game_play_page_get', game_id=game.id) }}" class="btn btn-primary">К игровым сессиям</a>
+			<a href="{{ request.url_for('game_proposals_page_get', game_id=game.id) }}" class="btn btn-outline-primary">
+				Предложения изменений листов
+			</a>
+		</div>
 	</section>
 	
 	{% if is_game_master %}

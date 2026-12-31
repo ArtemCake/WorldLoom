@@ -59,5 +59,9 @@ class MessageRead(BaseModel):
 	dice_roll_id: UUID | None
 	edited_at: datetime | None
 	deleted_for_players: bool
+	# Вид удаления и исполнитель: своё убирает автор, чужое — мастер как
+	# модерация. Поля заполнены только у удалённых сообщений.
+	deleted_by_id: UUID | None
+	deletion_kind: Literal["author", "moderation"] | None
 	created_at: datetime
 

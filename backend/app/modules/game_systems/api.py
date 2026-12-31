@@ -10,6 +10,7 @@ from backend.app.modules.catalog.npc_api import router as npc_catalog_router
 from backend.app.modules.catalog.reference_api import router as reference_router
 from backend.app.modules.catalog.reference_extra_api import router as reference_extra_router
 from backend.app.modules.game_systems.routers.calculations import router as calculations_router
+from backend.app.modules.game_systems.routers.element_locks import router as element_locks_router
 from backend.app.modules.game_systems.routers.systems import router as systems_router
 
 router = APIRouter()
@@ -22,3 +23,4 @@ router.include_router(reference_router)
 router.include_router(reference_extra_router)
 router.include_router(calculations_router)
 router.include_router(systems_router)
+router.include_router(element_locks_router)

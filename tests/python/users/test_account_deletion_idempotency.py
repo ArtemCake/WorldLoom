@@ -3,17 +3,21 @@
 """ПР-33: повторный запуск операции удаления не даёт повторных изменений.
 
 Требование ТЗ (§9, ПР-33): действия над аккаунтом владельца должны быть
-безопасны к повтору — «без повторных изменений», а связанные публикации
-архивируются без передачи прав.
+безопасны к повтору — «без повторных изменений», а связанное содержимое
+архивируется или удаляется по правилам архива (§9): кампании и использованные
+публикации архивируются без передачи, неопубликованные разработки удаляются.
 
-Фиксируем фактический контракт сервиса:
+Фиксируем контракт сервиса:
 1. Повторная деактивация отклоняется и не двигает ``deleted_at``.
 2. Повторное безвозвратное удаление молча ничего не делает.
 3. Безвозвратное удаление владельца не передаёт систему другому лицу:
-   ``owner_id`` становится NULL, делегированные права сохраняются за своими
-   пользователями и не превращают редактора во владельца.
-4. Прежняя видимость системы не расширяется после деактивации владельца.
-5. Самостоятельное удаление с неверным паролем не изменяет аккаунт.
+   использованная карточка архивируется (``owner_id`` → NULL, делегированные
+   права остаются за своими пользователями), кампания архивируется и не стирается.
+4. Неопубликованная разработка без внешних ссылок удаляется.
+5. Система со связанной производной архивируется (RESTRICT запрещает удаление).
+6. Деактивация владельца не расширяет видимость системы и не трогает содержимое.
+7. Самостоятельное удаление с неверным паролем или без действующей сессии не
+   изменяет аккаунт.
 """
 
 from __future__ import annotations
@@ -34,6 +38,7 @@ configure_models()
 from backend.app.modules.auth.services.passwords import hash_password
 from backend.app.modules.game_systems.models.access import GameSystemAccessGrant
 from backend.app.modules.game_systems.models.game_systems import GameSystem
+from backend.app.modules.games.models.lobby import Game
 from backend.app.modules.users.errors import CurrentPasswordInvalid, ProfileSessionExpired
 from backend.app.modules.users.models.user import User
 from backend.app.modules.users.services.account_deletion import (
@@ -47,6 +52,9 @@ from tests.python.rules.pg_support import PostgresTestCase, apply_migrations, re
 GRANTS = GameSystemAccessGrant.__table__
 SYSTEMS = GameSystem.__table__
 USERS = User.__table__
+GAMES = Game.__table__
+RACES = text("races")
+CHARACTERS = text("characters")
 
 PASSWORD = "Passw0rd1"
 SESSION_TOKEN = "self-delete-session"
@@ -117,13 +125,51 @@ class AccountDeletionIdempotencyTests(PostgresTestCase):
             await session.execute(INSERT_USER_SQL, {**values, "password_hash": hash_password(password) if password else None})
         return values["id"]
 
-    async def create_system(self, owner_id: UUID, *, visibility: str = "private") -> UUID:
+    async def create_system(self, owner_id: UUID, *, visibility: str = "private",
+                            origin_system_id: UUID | None = None) -> UUID:
         values = {"id": uuid4(), "name": f"Система {uuid4().hex[:12]}", "slug": f"system-{uuid4().hex}"}
         async with self.sessions.begin() as session:
             await session.execute(
                 text("INSERT INTO game_systems (id, name, slug, rules_engine_version, is_active, owner_id, "
-                     "visibility_scope) VALUES (:id, :name, :slug, '1.0', true, :owner, :visibility)"),
-                {**values, "owner": owner_id, "visibility": visibility},
+                     "visibility_scope, origin_system_id) VALUES (:id, :name, :slug, '1.0', true, :owner, "
+                     ":visibility, :origin)"),
+                {**values, "owner": owner_id, "visibility": visibility, "origin": origin_system_id},
+            )
+        return values["id"]
+
+    async def create_game(self, master_id: UUID, system_id: UUID, *, status: str = "active") -> UUID:
+        values = {"id": uuid4(), "title": f"Игра {uuid4().hex[:12]}"}
+        async with self.sessions.begin() as session:
+            await session.execute(
+                text("INSERT INTO games (id, system_id, master_id, title, status, privacy_level, "
+                     "is_homebrew_allowed) VALUES (:id, :system, :master, :title, :status, 'private', false)"),
+                {**values, "system": system_id, "master": master_id, "status": status},
+            )
+        return values["id"]
+
+    async def create_race(self, owner_id: UUID, system_id: UUID, *, name: str | None = None) -> UUID:
+        values = {
+            "id": uuid4(),
+            "system": system_id,
+            "owner": owner_id,
+            "name": name or f"Раса {uuid4().hex[:12]}",
+            "slug": f"race-{uuid4().hex}",
+        }
+        async with self.sessions.begin() as session:
+            await session.execute(
+                text("INSERT INTO races (id, system_id, owner_id, name, slug, is_homebrew, is_active) "
+                     "VALUES (:id, :system, :owner, :name, :slug, false, true)"),
+                values,
+            )
+        return values["id"]
+
+    async def create_character(self, user_id: UUID, *, race_id: UUID | None = None) -> UUID:
+        values = {"id": uuid4(), "user": user_id, "name": f"Персонаж {uuid4().hex[:12]}", "race": race_id}
+        async with self.sessions.begin() as session:
+            await session.execute(
+                text("INSERT INTO characters (id, user_id, name, race_id) "
+                     "VALUES (:id, :user, :name, :race)"),
+                values,
             )
         return values["id"]
 
@@ -137,6 +183,12 @@ class AccountDeletionIdempotencyTests(PostgresTestCase):
     async def row(self, table, row_id: UUID):
         async with self.sessions() as session:
             return (await session.execute(select(table).where(table.c.id == row_id))).first()
+
+    async def row_sql(self, sql_table, row_id: UUID):
+        async with self.sessions() as session:
+            return (await session.execute(
+                text(f"SELECT id, owner_id FROM {sql_table} WHERE id = :id"), {"id": row_id}
+            )).first()
 
     async def deactivate(self, user_id: UUID) -> bool:
         """Вызвать деактивацию в отдельной сессии и обязательно закрыть её."""
@@ -184,16 +236,19 @@ class AccountDeletionIdempotencyTests(PostgresTestCase):
     # ─── связи владельца ────────────────────────────
 
     async def test_hard_delete_does_not_transfer_system(self):
-        """Система не передаётся другому лицу: владелец обнуляется, делегирование остаётся.
+        """Использованная система архивируется без передачи; делегирование остаётся.
 
-        Делегированные права привязаны к своему пользователю (``ondelete CASCADE``
-        по ``user_id``), поэтому удаление владельца их не снимает и не превращает
-        редактора во владельца. Право выдававшего их владельца фиксируется как
-        отсутствующее (``granted_by SET NULL``).
+        Система с игрой — использованная зависимость: карточка архивируется
+        (``is_active = False``), но не удаляется и не передаётся другому лицу.
+        Кампания владельца архивируется и не стирается каскадом. Делегированные
+        права привязаны к своему пользователю (``ondelete CASCADE`` по
+        ``user_id``), поэтому удаление владельца их не снимает и не превращает
+        редактора во владельца; ``granted_by`` фиксируется как отсутствующее.
         """
         owner_id = await self.create_user()
         editor_id = await self.create_user()
         system_id = await self.create_system(owner_id)
+        game_id = await self.create_game(owner_id, system_id)
         await self.grant_access(system_id, editor_id, granted_by=owner_id)
 
         await self.hard_delete(owner_id)
@@ -201,6 +256,13 @@ class AccountDeletionIdempotencyTests(PostgresTestCase):
         system = await self.row(SYSTEMS, system_id)
         self.assertIsNotNone(system)
         self.assertIsNone(system.owner_id)
+        self.assertFalse(system.is_active)
+        self.assertEqual(system.visibility_scope, "private")
+
+        game = await self.row(GAMES, game_id)
+        self.assertIsNotNone(game)
+        self.assertEqual(game.status, "archived")
+        self.assertIsNone(game.master_id)
 
         async with self.sessions() as session:
             grants = (await session.execute(
@@ -211,6 +273,61 @@ class AccountDeletionIdempotencyTests(PostgresTestCase):
         self.assertEqual(grants[0].user_id, editor_id)
         self.assertEqual(grants[0].role, "editor")
         self.assertIsNone(grants[0].granted_by)
+
+    async def test_hard_delete_removes_unpublished_development(self):
+        """Неопубликованная разработка без внешних ссылок удаляется (ТЗ §9)."""
+        owner_id = await self.create_user()
+        system_id = await self.create_system(owner_id)
+
+        await self.hard_delete(owner_id)
+
+        self.assertIsNone(await self.row(SYSTEMS, system_id))
+
+    async def test_hard_delete_archives_system_with_derivative(self):
+        """Система со связанной производной архивируется: RESTRICT-ссылка запрещает удаление."""
+        owner_id = await self.create_user()
+        other_id = await self.create_user()
+        system_id = await self.create_system(owner_id)
+        derived_id = await self.create_system(other_id, origin_system_id=system_id)
+
+        await self.hard_delete(owner_id)
+
+        system = await self.row(SYSTEMS, system_id)
+        self.assertIsNotNone(system)
+        self.assertFalse(system.is_active)
+        self.assertIsNone(system.owner_id)
+        self.assertIsNotNone(await self.row(SYSTEMS, derived_id))
+
+    # ─── личная библиотека каталога ────────────────
+
+    async def test_hard_delete_removes_unused_catalog_entry(self):
+        """Неиспользуемая запись личной библиотеки владельца удаляется (ТЗ §9)."""
+        owner_id = await self.create_user()
+        system_id = await self.create_system(owner_id)
+        race_id = await self.create_race(owner_id, system_id)
+
+        await self.hard_delete(owner_id)
+
+        self.assertIsNone(await self.row_sql(RACES, race_id))
+
+    async def test_hard_delete_archives_used_catalog_entry(self):
+        """Используемая запись библиотеки архивируется, а не удаляется.
+
+        Раса, на которую ссылается персонаж, — использованная зависимость:
+        запись остаётся, но теряет владельца (``owner_id`` → NULL), как
+        «использованная зависимость сохраняется в архиве».
+        """
+        owner_id = await self.create_user()
+        user_id = await self.create_user()
+        system_id = await self.create_system(owner_id)
+        race_id = await self.create_race(owner_id, system_id)
+        await self.create_character(user_id, race_id=race_id)
+
+        await self.hard_delete(owner_id)
+
+        race = await self.row_sql(RACES, race_id)
+        self.assertIsNotNone(race)
+        self.assertIsNone(race.owner_id)
 
     async def test_deactivation_keeps_previous_visibility(self):
         """Деактивация владельца не расширяет видимость системы (прежняя остаётся)."""

@@ -16,6 +16,7 @@ from backend.app.modules.games.models.lobby import Game
 from backend.app.modules.games.services import lobby_service
 from backend.app.modules.maps.errors import MapAccessDenied
 from backend.app.modules.maps.services import map_management_service as management
+from backend.app.modules.maps.services import audio_zone_service as audio_zones
 from backend.app.modules.users.models.user import User
 from backend.app.web.exception_handlers import MapErrorRoute
 from backend.app.web.rendering import get_page_settings, render_page
@@ -87,9 +88,11 @@ async def get_map_edit_page(request: Request, map_id: UUID, user: PageUser, sess
 async def get_map_view_page(request: Request, map_id: UUID, user: PageUser, session: PageSession, csrf_protect: PageCsrf) -> HTMLResponse:
 	campaign_map = await management.get_map(session, map_id, user.id)
 	target_games = await management.list_target_games(session, user.id, campaign_map.game_id)
+	audio_zones_list = await audio_zones.list_zones_for_map(session, map_id, user.id)
 	context = {
 		"user": user,
 		"campaign_map": campaign_map,
 		"target_games": target_games,
+		"audio_zones": audio_zones_list,
 	}
 	return render_page(request, "maps/map_view.html", context, csrf_protect)

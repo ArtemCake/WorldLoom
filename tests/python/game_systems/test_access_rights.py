@@ -152,10 +152,10 @@ class AccessGrantPostgreSQLTests(PostgresTestCase):
         self.schema = f"wl_access_{uuid4().hex}"
         self.engine = None
 
-        admin_engine = create_async_engine(url, poolclass=NullPool, hide_parameters=True)
-        self.addAsyncCleanup(admin_engine.dispose)
+        self.admin_engine = create_async_engine(url, poolclass=NullPool, hide_parameters=True)
+        self.addAsyncCleanup(self.cleanup_database)
 
-        async with admin_engine.begin() as conn:
+        async with self.admin_engine.begin() as conn:
             await conn.execute(text(f'CREATE SCHEMA "{self.schema}"'))
 
         self.engine = create_async_engine(
@@ -180,6 +180,15 @@ class AccessGrantPostgreSQLTests(PostgresTestCase):
             await conn.execute(USER_INSERT_SQL, user_values(VIEWER_ID))
             await conn.execute(USER_INSERT_SQL, user_values(STRANGER_ID))
             await conn.execute(USER_INSERT_SQL, user_values(ADMIN_ID, admin=True))
+
+    async def cleanup_database(self):
+        if self.engine is not None:
+            await self.engine.dispose()
+        try:
+            async with self.admin_engine.begin() as connection:
+                await connection.execute(text(f'DROP SCHEMA IF EXISTS "{self.schema}" CASCADE'))
+        finally:
+            await self.admin_engine.dispose()
 
     async def _insert_system(self, system_id, *, owner_id=None, visibility="private", active=True):
         async with self.sessions() as session:

@@ -17,6 +17,7 @@
          data-game-systems-page
          data-page-mode="{{ page_mode }}"
          data-system-id="{{ system_id }}"
+         data-book-can-export="{{ 'true' if can_export else 'false' }}"
          hx-boost="false"
          hx-history="false">
 	
@@ -46,13 +47,44 @@
 		</button>
 		
 		<a class="btn btn-outline-primary"
-		   data-book-published
-		   hx-boost="false"
-		   hidden>
-			Посмотреть последнюю публикацию
-		</a>
-		
-		<label class="game-system-book-page__source" data-book-source-field hidden>
+	   data-book-published
+	   hx-boost="false"
+	   hidden>
+		Посмотреть последнюю публикацию
+	</a>
+
+	<button type="button"
+	        class="btn btn-outline-primary"
+	        data-book-export
+	        hidden>
+		Экспорт JSON
+	</button>
+
+	<div class="game-system-book-page__locks" data-book-locks hidden>
+		<strong>Блокировки элементов</strong>
+		<div class="game-system-book-page__lock" data-lock-mechanic>
+			<span class="game-system-book-page__lock-label">Механика</span>
+			<button type="button" class="btn btn-sm btn-outline-primary" data-lock-acquire="mechanic" hidden>
+				Захватить
+			</button>
+			<button type="button" class="btn btn-sm btn-danger" data-lock-release="mechanic" hidden>
+				Освободить
+			</button>
+			<span class="game-system-book-page__lock-status" data-lock-status="mechanic"></span>
+		</div>
+		<div class="game-system-book-page__lock" data-lock-text>
+			<span class="game-system-book-page__lock-label">Текст</span>
+			<button type="button" class="btn btn-sm btn-outline-primary" data-lock-acquire="text" hidden>
+				Захватить
+			</button>
+			<button type="button" class="btn btn-sm btn-danger" data-lock-release="text" hidden>
+				Освободить
+			</button>
+			<span class="game-system-book-page__lock-status" data-lock-status="text"></span>
+		</div>
+	</div>
+
+	<label class="game-system-book-page__source" data-book-source-field hidden>
 			<span>Показать правила</span>
 			<select data-book-source>
 				<option value="draft">Сохранённый черновик</option>

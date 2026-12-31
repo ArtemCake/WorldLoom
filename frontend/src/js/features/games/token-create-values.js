@@ -65,10 +65,15 @@ export function readTokenCreateValues(form, sessionId) {
 
     nameInput.value = displayName;
 
+    const sheetField = form.elements.namedItem('character_sheet_id');
+    const sheetId = sheetField ? sheetField.value.trim() : '';
+    const characterSheetId = sheetId && UUID_PATTERN.test(sheetId) ? sheetId : null;
+
     return {
         session_id: sessionId,
         image_url: readImageAddress(form),
         display_name: displayName || null,
+        character_sheet_id: characterSheetId,
         grid_x: readInteger(form, 'grid_x', 'Координата X'),
         grid_y: readInteger(form, 'grid_y', 'Координата Y'),
         hp_current: readInteger(form, 'hp_current', 'Текущее здоровье'),

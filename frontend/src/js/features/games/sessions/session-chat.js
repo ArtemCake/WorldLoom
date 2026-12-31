@@ -40,6 +40,10 @@ function validateMessage(message) {
     const diceRollId = message.dice_roll_id ?? null;
     const editedAt = typeof message.edited_at === 'string' ? message.edited_at : null;
     const deleted = message.deleted_for_players === true;
+    const deletionKind = message.deletion_kind === 'author' || message.deletion_kind === 'moderation'
+        ? message.deletion_kind
+        : null;
+    const deletedById = message.deleted_by_id ?? null;
 
     return {
         id: message.id,
@@ -49,6 +53,8 @@ function validateMessage(message) {
         diceRollId,
         editedAt,
         deleted,
+        deletionKind,
+        deletedById,
         createdAt: typeof message.created_at === 'string' ? message.created_at : null,
     };
 }
@@ -119,6 +125,22 @@ function renderMessages(list, empty, messages, canRollback = false) {
         body.textContent = msg.content;
 
         item.append(header, body);
+
+        // Отображение удалённых сообщений с указанием вида удаления.
+        if (msg.deleted) {
+            const deleteInfo = document.createElement('small');
+            deleteInfo.className = 'session-chat__hint session-chat__delete-info';
+
+            if (msg.deletionKind === 'author') {
+                deleteInfo.textContent = 'Сообщение удалено автором';
+            } else if (msg.deletionKind === 'moderation') {
+                deleteInfo.textContent = 'Сообщение удалено мастером (модерация)';
+            } else {
+                deleteInfo.textContent = 'Сообщение удалено';
+            }
+
+            item.append(deleteInfo);
+        }
 
         // Откат доступен мастеру открытой сессии: якорь — выбранное действие.
         if (canRollback) {

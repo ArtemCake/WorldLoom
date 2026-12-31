@@ -1,0 +1,164 @@
+<!-- frontend/templates/worlds/my-worlds.html -->
+
+{% extends "base.html" %}
+
+{% block title %}
+Миры — {{ project_name }}
+{% endblock %}
+
+{% block content %}
+<section class="catalog catalog--worlds"
+         data-worlds-page
+         data-current-user="{{ user.id if user else '' }}">
+
+        <header class="catalog__header">
+                <p class="catalog__eyebrow">Кампании</p>
+                <h1>Миры</h1>
+                <p class="catalog__intro">Игровые миры с привязкой к системе и видимостью. Мир выбирают при создании игры.</p>
+        </header>
+
+        <p class="catalog__message" data-worlds-message role="status" aria-live="polite">
+                Загрузка…
+        </p>
+
+        <p data-worlds-login hidden>
+                <a href="/login" class="btn btn-primary">Войти в аккаунт</a>
+        </p>
+
+        <div data-worlds-content hidden>
+                <section class="catalog__panel" data-world-create-panel>
+                        <h2>Создать мир</h2>
+                        <form class="catalog__form" data-world-create-form>
+                                <label class="catalog__field">
+                                        <span>Название</span>
+                                        <input type="text"
+                                               data-world-name
+                                               maxlength="100"
+                                               placeholder="Например: Забытые королевства"
+                                               autocomplete="off"
+                                               required>
+                                </label>
+                                <label class="catalog__field">
+                                        <span>Код (slug)</span>
+                                        <input type="text"
+                                               data-world-slug
+                                               maxlength="100"
+                                               placeholder="forgotten-realms"
+                                               autocomplete="off"
+                                               required>
+                                </label>
+                                <label class="catalog__field catalog__field--wide">
+                                        <span>Описание</span>
+                                        <textarea data-world-description
+                                                  maxlength="2000"
+                                                  placeholder="Краткое описание мира и его тона"></textarea>
+                                </label>
+                                <label class="catalog__field">
+                                        <span>Игровая система</span>
+                                        <select data-world-system></select>
+                                </label>
+                                <label class="catalog__field">
+                                        <span>Видимость</span>
+                                        <select data-world-visibility>
+                                                <option value="private">Личная</option>
+                                                <option value="limited">Ограниченная</option>
+                                                <option value="public">Публичная</option>
+                                        </select>
+                                </label>
+                                <div class="catalog__form-actions">
+                                        <button type="submit" class="btn btn-primary" data-world-create>Создать мир</button>
+                                </div>
+                        </form>
+                </section>
+
+                <section class="catalog__panel">
+                        <h2>Доступные миры</h2>
+                        <div class="catalog__toolbar">
+                                <label class="catalog__field">
+                                        <span>Игровая система</span>
+                                        <select data-world-filter-system></select>
+                                </label>
+                                <label class="catalog__field">
+                                        <span>Поиск</span>
+                                        <input type="search"
+                                               data-world-search
+                                               placeholder="Название или код"
+                                               autocomplete="off">
+                                </label>
+                                <label class="catalog__field">
+                                        <span>Привязка</span>
+                                        <span class="catalog__checkbox">
+                                                <input type="checkbox" data-world-unassigned>
+                                                <span>Только без системы</span>
+                                        </span>
+                                </label>
+                                <div class="catalog__actions">
+                                        <button type="button" class="btn btn-outline-primary" data-world-filter-run>Применить</button>
+                                        <button type="button" class="btn btn-outline-primary" data-world-filter-reset>Сбросить</button>
+                                </div>
+                        </div>
+                        <ul class="catalog__people" data-world-list></ul>
+                        <div class="catalog__actions">
+                                <button type="button" class="btn btn-outline-primary" data-world-more hidden>
+                                        Загрузить ещё
+                                </button>
+                        </div>
+                </section>
+
+                <section class="catalog__panel" data-world-card hidden>
+                        <div class="catalog__card-head">
+                                <h2 data-world-title>Мир</h2>
+                                <div class="catalog__actions">
+                                        <button type="button" class="btn btn-outline-primary btn-sm" data-world-close>Закрыть</button>
+                                </div>
+                        </div>
+
+                        <form class="catalog__form" data-world-edit-form>
+                                <label class="catalog__field">
+                                        <span>Название</span>
+                                        <input type="text"
+                                               data-world-edit-name
+                                               maxlength="100"
+                                               autocomplete="off"
+                                               required>
+                                </label>
+                                <label class="catalog__field">
+                                        <span>Код (slug)</span>
+                                        <input type="text"
+                                               data-world-edit-slug
+                                               maxlength="100"
+                                               autocomplete="off"
+                                               required>
+                                </label>
+                                <label class="catalog__field catalog__field--wide">
+                                        <span>Описание</span>
+                                        <textarea data-world-edit-description maxlength="2000"></textarea>
+                                </label>
+                                <label class="catalog__field">
+                                        <span>Игровая система</span>
+                                        <select data-world-edit-system></select>
+                                </label>
+                                <label class="catalog__field">
+                                        <span>Видимость</span>
+                                        <select data-world-edit-visibility>
+                                                <option value="private">Личная</option>
+                                                <option value="limited">Ограниченная</option>
+                                                <option value="public">Публичная</option>
+                                        </select>
+                                </label>
+                                <p class="catalog__field catalog__field--wide" data-world-edit-hint>
+                                        Смена системы или снятие привязки недоступны, если мир уже используют игры.
+                                </p>
+                                <div class="catalog__form-actions">
+                                        <button type="submit" class="btn btn-primary" data-world-edit-save>Сохранить</button>
+                                        <button type="button" class="btn btn-danger" data-world-deactivate>Снять с публикации</button>
+                                </div>
+                        </form>
+                </section>
+        </div>
+
+        <noscript>
+                <p>Для работы с мирами нужен JavaScript.</p>
+        </noscript>
+</section>
+{% endblock %}

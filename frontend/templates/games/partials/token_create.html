@@ -14,6 +14,16 @@
 			</p>
 			
 			<p>
+				<label for="token-create-sheet">Лист персонажа — необязательно</label>
+				<select id="token-create-sheet" name="character_sheet_id">
+					<option value="">Без привязки</option>
+					{% for sheet in character_sheets %}
+					<option value="{{ sheet.id }}">{{ sheet.name }} (игрок {{ sheet.player_id[:4] }})</option>
+					{% endfor %}
+				</select>
+			</p>
+			
+			<p>
 				<label for="token-create-image">Адрес изображения</label>
 				<input id="token-create-image" name="image_url" type="text" maxlength="1000"
 				       aria-describedby="token-create-image-help" required>
@@ -63,8 +73,8 @@
 			</p>
 			
 			<p>
-				Токен создаётся в выбранной сессии без назначения карты и гекса,
-				без связи с листом персонажа или НПС.
+				Токен создаётся в выбранной сессии без назначения карты и гекса.
+				Можно привязать токен к листу персонажа этой игры.
 				Координаты сохраняются как числовые значения и пока не размещают спрайт на поле.
 			</p>
 			

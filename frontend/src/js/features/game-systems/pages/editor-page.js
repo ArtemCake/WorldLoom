@@ -9,6 +9,7 @@ import {createTextApi} from '../api/text-api.js';
 import {createMechanicApi} from '../api/mechanic-api.js';
 import {createVersionApi} from '../api/version-api.js';
 import {createSplitEditorSession} from '../editor/split-editor-session.js';
+import {requestExportPackage, saveBlob} from './export-package.js';
 
 const initializedRoots = new WeakSet();
 const MODES = new Set(['create', 'edit', 'view']);
@@ -73,6 +74,8 @@ function mountBookPage(root) {
     initializedRoots.add(root);
 
     let mode = root.dataset.pageMode;
+    // Право экспорта вычислено сервером при рендере страницы (pages.py).
+    const canExport = root.dataset.bookCanExport === 'true';
     const host = root.querySelector('[data-book-host]');
     const message = root.querySelector('[data-book-message]');
     const login = root.querySelector('[data-book-login]');
@@ -83,7 +86,8 @@ function mountBookPage(root) {
     const source = root.querySelector('[data-book-source]');
     const publish = root.querySelector('[data-book-publish]');
     const published = root.querySelector('[data-book-published]');
-    const required = [host, message, login, reload, save, edit, sourceField, source, publish, published];
+    const exportBtn = root.querySelector('[data-book-export]');
+    const required = [host, message, login, reload, save, edit, sourceField, source, publish, published, exportBtn];
 
     if (required.some((item) => !item)) {
         initializedRoots.delete(root);
@@ -146,6 +150,10 @@ function mountBookPage(root) {
             const id = encodeURIComponent(systemId);
             published.href = `/game-systems/catalog/${id}?source=published`;
         }
+
+        // Экспорт доступен только существующей системе с серверным правом export.
+        exportBtn.hidden = mode === 'create' || !systemId || !canExport;
+        exportBtn.disabled = busy;
     }
 
     async function publishBook() {
@@ -205,6 +213,27 @@ function mountBookPage(root) {
             message.append(document.createTextNode(' '), link);
         } catch (error) {
             message.textContent = error instanceof Error ? error.message : 'Не удалось выполнить действие.';
+            login.hidden = error?.status !== 401;
+        } finally {
+            busy = false;
+            sync();
+        }
+    }
+
+    async function exportBook() {
+        if (busy || !systemId || !canExport) return;
+
+        busy = true;
+        login.hidden = true;
+        sync();
+        message.textContent = 'Выгрузка пакета…';
+
+        try {
+            const {blob, filename} = await requestExportPackage(systemId);
+            saveBlob(blob, filename);
+            message.textContent = `Пакет ${filename} выгружен.`;
+        } catch (error) {
+            message.textContent = error instanceof Error ? error.message : 'Не удалось выгрузить пакет.';
             login.hidden = error?.status !== 401;
         } finally {
             busy = false;
@@ -433,6 +462,7 @@ function mountBookPage(root) {
     reload.addEventListener('click', () => void load(), {signal});
     source.addEventListener('change', () => void load(), {signal});
     publish.addEventListener('click', () => void publishBook(), {signal});
+    exportBtn.addEventListener('click', () => void exportBook(), {signal});
 
     root.addEventListener('input', sync, {signal});
     root.addEventListener('change', sync, {signal});

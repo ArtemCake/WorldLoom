@@ -7,12 +7,19 @@ import { initCookieBanner } from '../features/legal/cookie-banner.js';
 import { initDeleteAccountModal } from '../features/users/delete-account.js';
 import { initProfile } from '../features/users/profile.js';
 import { initGlobalUI } from '../shared/ui/ui.js';
+import { initCharactersPage } from '../features/characters/my-characters-page.js';
+import { initWorldsPage } from '../features/worlds/my-worlds-page.js';
+import { initMediaPage } from '../features/media/media-page.js';
+import { initGameProposals } from '../features/games/game-proposals.js';
+import { initGameRealtime } from '../features/games/game-realtime.js';
 import { initCatalogFriends } from '../features/catalog/friends-page.js';
 import { initCatalogLore } from '../features/catalog/lore-page.js';
 import { initCatalogNpcs } from '../features/catalog/npcs-page.js';
 import { initCatalogReference } from '../features/catalog/reference-page.js';
 import { initGameSystemsCatalog } from '../features/game-systems/pages/catalog-page.js';
 import { initGameSystemEditor } from '../features/game-systems/pages/editor-page.js';
+import { initElementLocks } from '../features/game-systems/pages/element-locks.js';
+import { initMapAudioZones } from '../features/maps/map-audio-zones.js';
 import { initRulesCatalog } from '../features/rules/catalog/catalog-page.js';
 import { initRulesWorkspace } from '../features/rules/authoring/authoring-page.js';
 import { initRulesBookCreation } from '../features/rules/books/book-create-page.js';
@@ -32,10 +39,17 @@ export function initPage() {
     initGameSystemsCatalog();
     initRulesCatalog();
     initGameSystemEditor();
+    initElementLocks();
+    initMapAudioZones();
     initCatalogReference();
     initCatalogNpcs();
     initCatalogLore();
     initCatalogFriends();
+    initCharactersPage();
+    initWorldsPage();
+    initMediaPage();
+    initGameProposals();
+    initGameRealtime();
 }
 
 export function setupPageLifecycle() {

@@ -169,6 +169,34 @@ test('Remaster строится на рангах владения и не по�
     }
 });
 
+test('Remaster содержит экипировку: монеты и предел нагрузки Bulk', () => {
+    const profile = createEnginePreset('pf2e_remaster');
+
+    const attributes = profile.calculations.attributes;
+    const derived = profile.calculations.derived;
+
+    // Монеты Pathfinder 2e: медь, серебро, золото, платина.
+    for (const code of ['coins_copper', 'coins_silver', 'coins_gold', 'coins_platinum']) {
+        assert.ok(Object.hasOwn(attributes, code), `Отсутствует поле ${code}`);
+        assert.equal(attributes[code].section, 'Экипировка и снаряжение');
+    }
+
+    // Свод в золото: 1 зм = 10 см = 100 мм; 1 пм = 10 зм.
+    assert.ok(Object.hasOwn(derived, 'money_gold_total'));
+    assert.equal(derived.money_gold_total.section, 'Экипировка и снаряжение');
+
+    // Нагрузка: ручной снимок и предел 5 плюс модификатор Силы.
+    assert.ok(Object.hasOwn(attributes, 'bulk_carried'));
+    assert.equal(attributes.bulk_carried.section, 'Экипировка и снаряжение');
+    assert.ok(Object.hasOwn(derived, 'bulk_limit'));
+    assert.ok(Object.hasOwn(derived, 'bulk_excess'));
+
+    // Предел нагрузки ссылается на модификатор Силы (attribute, а не оценку D&D).
+    const limitFormula = JSON.stringify(derived.bulk_limit.formula);
+    assert.ok(limitFormula.includes('attribute.strength'), 'Предел нагрузки должен учитывать Силу');
+    assert.ok(!limitFormula.includes('stat.strength_modifier'), 'В Remaster нет производного модификатора Силы');
+});
+
 test('D&D 2024 отличается от 2014 истощением и классовыми ресурсами', () => {
     const profile = createEnginePreset('dnd5e_2024');
     const base = createEnginePreset('dnd5e_2014_srd51');

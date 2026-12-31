@@ -35,7 +35,8 @@ const SECTIONS = Object.freeze({
     resources: 'Хиты и ресурсы',
     features: 'Особенности',
     powers: 'Магия и особые силы',
-    effects: 'Состояния и эффекты'
+    effects: 'Состояния и эффекты',
+    equipment: 'Экипировка и снаряжение'
 });
 
 const ABILITIES = [
@@ -446,6 +447,54 @@ function applyResources(profile) {
         'Не более одного очка; выдаются мастером на начале игры.');
 }
 
+/*
+ * Экипировка Pathfinder 2e Remaster: монеты и нагрузка (Bulk).
+ *
+ * Предел нагрузки без штрафа равен 5 плюс модификатор Силы; при превышении
+ * персонаж получает состояние «обременён» (encumbered). Это числовая часть
+ * правила Bulk; сами предметы, их ранги и владение разбираются модулями
+ * каталога и книги правил, а не пресетом.
+ */
+function applyEquipment(profile) {
+    const section = SECTIONS.equipment;
+
+    const coins = [
+        ['copper', 'Медные монеты'],
+        ['silver', 'Серебряные монеты'],
+        ['gold', 'Золотые монеты'],
+        ['platinum', 'Платиновые монеты']
+    ];
+
+    for (const [code, label] of coins) {
+        number(profile, `coins_${code}`, label, section, 0, 1000000);
+    }
+
+    /*
+     * Обмен Pathfinder 2e: 1 зм = 10 см = 100 мм; 1 пм = 10 зм.
+     * Свод в золото округляется вниз: дробные единицы обмена не хранятся.
+     */
+    const money = op(
+        'sum',
+        a('coins_gold'),
+        op('floor_div', a('coins_silver'), 10),
+        op('floor_div', a('coins_copper'), 100),
+        op('multiply', a('coins_platinum'), 10)
+    );
+
+    derived(profile, 'money_gold_total', 'Деньги в золотых монетах', section, money);
+
+    number(profile, 'bulk_carried', 'Несомая нагрузка, единицы Bulk', section, 0, 1000, 0,
+        'Ручной снимок переносимого; предметы и их Bulk разбираются модулями каталога.');
+
+    derived(profile, 'bulk_limit', 'Предел нагрузки без штрафа', section,
+        op('sum', 5, a('strength')),
+        '5 плюс модификатор Силы; при превышении персонаж обременён.');
+
+    derived(profile, 'bulk_excess', 'Избыток нагрузки сверх предела', section,
+        op('max', 0, op('subtract', a('bulk_carried'), s('bulk_limit'))),
+        'Ноль — нагрузка в пределах; больше нуля — состояние «обременён».');
+}
+
 export function createPathfinder2eRemasterNumericProfile() {
     const profile = {
         schema_version: 4,
@@ -464,6 +513,7 @@ export function createPathfinder2eRemasterNumericProfile() {
     applyDamageAndHitPoints(profile);
     applySpeedAndClassDC(profile);
     applyResources(profile);
+    applyEquipment(profile);
     applyPathfinderRemasterRulebook(profile);
 
     return profile;

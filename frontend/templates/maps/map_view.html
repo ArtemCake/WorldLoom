@@ -69,6 +69,125 @@
 		</section>
 	</fieldset>
 	
+	<section aria-labelledby="map-audio-zones-heading" data-map-audio-zones data-map-id="{{ campaign_map.id }}">
+		<h2 id="map-audio-zones-heading">Пространственное аудио</h2>
+		
+		<p data-map-audio-message role="status" aria-live="polite"></p>
+		
+		<div data-map-audio-list>
+			{% if audio_zones %}
+			<ul class="audio-zone-list">
+				{% for zone in audio_zones %}
+				<li class="audio-zone-card" data-audio-zone-id="{{ zone.id }}">
+					<header class="audio-zone-card__header">
+						<strong>Зона {{ loop.index }}</strong>
+						<code class="audio-zone-card__url">{{ zone.sound_source_url[:50] }}{% if zone.sound_source_url|length > 50 %}…{% endif %}</code>
+					</header>
+					
+					<dl class="audio-zone-card__facts">
+						<dt>Громкость</dt>
+						<dd>{{ "%.1f"|format(zone.volume_db) }} дБ</dd>
+						
+						<dt>Макс. расстояние</dt>
+						<dd>{{ zone.max_distance }}</dd>
+						
+						<dt>Кривая затухания</dt>
+						<dd>{{ zone.falloff_curve }}</dd>
+						
+						{% if zone.acoustic_material %}
+						<dt>Материал</dt>
+						<dd>{{ zone.acoustic_material }}</dd>
+						{% endif %}
+						
+						<dt>Зациклено</dt>
+						<dd>{{ "да" if zone.is_looping else "нет" }}</dd>
+						
+						<dt>По умолчанию заглушено</dt>
+						<dd>{{ "да" if zone.is_muted_by_default else "нет" }}</dd>
+					</dl>
+					
+					<details class="audio-zone-card__geometry">
+						<summary>Геометрия</summary>
+						<pre>{{ zone.geometry_geojson | tojson(indent=2) }}</pre>
+					</details>
+					
+					<footer class="audio-zone-card__actions">
+						<button type="button" class="btn btn-sm btn-danger"
+								data-audio-zone-delete="{{ zone.id }}">
+							Удалить
+						</button>
+					</footer>
+				</li>
+				{% endfor %}
+			</ul>
+			{% else %}
+			<p>Аудио-зон пока нет.</p>
+			{% endif %}
+		</div>
+		
+		<details class="audio-zone-create" data-audio-zone-create>
+			<summary>Создать аудио-зону</summary>
+			
+			<form class="audio-zone-create__form" data-audio-zone-form>
+				<label class="lobby-field">
+					<span>URL источника звука</span>
+					<input type="url" name="sound_source_url" required maxlength="1000"
+						   placeholder="https://example.com/sound.mp3">
+				</label>
+				
+				<label class="lobby-field">
+					<span>Громкость (дБ)</span>
+					<input type="number" name="volume_db" value="0" step="0.1" min="-100" max="20">
+				</label>
+				
+				<label class="lobby-field">
+					<span>Максимальное расстояние</span>
+					<input type="number" name="max_distance" value="100" min="1" max="10000" required>
+				</label>
+				
+				<label class="lobby-field">
+					<span>Кривая затухания</span>
+					<select name="falloff_curve">
+						<option value="logarithmic" selected>Логарифмическая</option>
+						<option value="linear">Линейная</option>
+						<option value="exponential">Экспоненциальная</option>
+					</select>
+				</label>
+				
+				<label class="lobby-field">
+					<span>Акустический материал (необязательно)</span>
+					<input type="text" name="acoustic_material" maxlength="50"
+						   placeholder="stone, wood, water…">
+				</label>
+				
+				<label class="lobby-checkbox">
+					<input type="checkbox" name="is_looping" checked>
+					Зациклить воспроизведение
+				</label>
+				
+				<label class="lobby-checkbox">
+					<input type="checkbox" name="is_muted_by_default">
+					Заглушить по умолчанию
+				</label>
+				
+				<label class="lobby-field">
+					<span>Геометрия (GeoJSON)</span>
+					<textarea name="geometry_geojson" rows="5" required
+							  placeholder='{"type": "Polygon", "coordinates": [...]}'>{
+  "type": "Polygon",
+  "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]]
+}</textarea>
+				</label>
+				
+				<p class="lobby-field__error" data-audio-zone-error role="alert"></p>
+				
+				<button type="submit" class="btn btn-primary" data-audio-zone-submit>
+					Создать зону
+				</button>
+			</form>
+		</details>
+	</section>
+	
 	<p>
 		Это инструмент мастера: фон, гексы и тестовый обзор.
 		Переключение режима на «Игрок» не открывает доступ участникам.

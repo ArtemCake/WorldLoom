@@ -1,0 +1,192 @@
+<!-- frontend/templates/games/proposals.html -->
+
+{% extends "base.html" %}
+
+{% block title %}Предложения изменений листов — {{ game.title }} — WorldLoom{% endblock %}
+
+{% block content %}
+<section class="lobby-page" data-game-proposals data-game-id="{{ game_id }}"
+         data-is-master="{{ 'true' if is_game_master else 'false' }}"
+         data-current-user="{{ user.id }}">
+	<header class="lobby-page__header">
+		<h1>Предложения изменений листов</h1>
+		<div class="lobby-card__actions">
+			<a href="{{ request.url_for('game_details_page_get', game_id=game_id) }}" class="btn btn-outline-primary">
+				Об игре
+			</a>
+			<a href="{{ request.url_for('game_play_page_get', game_id=game_id) }}" class="btn btn-outline-primary">
+				К игровым сессиям
+			</a>
+		</div>
+	</header>
+
+	<p class="lobby-page__message" data-proposals-message role="status" aria-live="polite">Загрузка…</p>
+
+	{% if sheets %}
+	<section aria-labelledby="create-proposal-title">
+		<h2 id="create-proposal-title">Подать изменение листа</h2>
+		<p>
+			Предложения подаются между сессиями. Мастер примет набор целиком, частично или отклонит.
+			Пока есть неподтверждённый набор, новый подать нельзя.
+		</p>
+
+		<form class="lobby-form" data-proposal-create-form>
+			<label class="lobby-field">
+				<span>Лист персонажа</span>
+				<select name="sheet_id" data-proposal-sheet-select required>
+					<option value="">— выберите лист —</option>
+					{% for sheet in sheets %}
+					<option value="{{ sheet.id }}" data-player-id="{{ sheet.player_id }}">
+						Лист {{ loop.index }}
+					</option>
+					{% endfor %}
+				</select>
+			</label>
+
+			<div data-proposal-attributes hidden>
+				<h3>Изменения показателей</h3>
+				<p data-proposal-attributes-hint>Выберите лист, чтобы загрузить текущие значения.</p>
+				<div data-proposal-attributes-list></div>
+			</div>
+
+			<label class="lobby-field">
+				<span>Сообщение мастеру (необязательно)</span>
+				<textarea name="message" rows="3" maxlength="500"
+						  data-proposal-message-input></textarea>
+			</label>
+
+			<p class="lobby-field__error" data-proposal-create-error role="alert"></p>
+
+			<div class="lobby-form__actions">
+				<button type="submit" class="btn btn-primary" data-proposal-create-button disabled>
+					Подать предложение
+				</button>
+			</div>
+		</form>
+	</section>
+	{% else %}
+	<section>
+		<h2>Подать изменение листа</h2>
+		<p>В этой игре пока нет листов персонажей. Сначала создайте лист через «Мои персонажи».</p>
+	</section>
+	{% endif %}
+
+	<section aria-labelledby="proposals-list-title">
+		<h2 id="proposals-list-title">Предложения</h2>
+
+		<div data-proposals-list>
+			{% if proposals %}
+			<ul class="proposals-list">
+				{% for proposal in proposals %}
+				<li class="proposal-card" data-proposal-id="{{ proposal.id }}"
+					data-proposal-status="{{ proposal.status }}"
+					data-proposal-author="{{ proposal.author_id }}">
+					<header class="proposal-card__header">
+						<span class="proposal-card__status" data-proposal-status-label>
+							{% if proposal.status == 'pending' %}Ожидает решения
+							{% elif proposal.status == 'accepted' %}Принято
+							{% elif proposal.status == 'partially_accepted' %}Принято частично
+							{% elif proposal.status == 'rejected' %}Отклонено
+							{% else %}Отозвано
+							{% endif %}
+						</span>
+						<time datetime="{{ proposal.created_at.isoformat() }}">
+							{{ proposal.created_at.strftime('%d.%m.%Y %H:%M') }}
+						</time>
+					</header>
+
+					{% if proposal.message %}
+					<p class="proposal-card__message">{{ proposal.message }}</p>
+					{% endif %}
+
+					<div class="proposal-card__preview">
+						<h4>Изменения (ревизия {{ proposal.base_revision }})</h4>
+						<table class="proposal-card__table">
+							<thead>
+								<tr>
+									<th>Показатель</th>
+									<th>Было</th>
+									<th>Стало</th>
+									<th>Статус</th>
+								</tr>
+							</thead>
+							<tbody>
+								{% for item in proposal.preview.attributes %}
+								<tr>
+									<td><code>{{ item.code }}</code></td>
+									<td>{{ item.current }}</td>
+									<td>{{ item.proposed }}</td>
+									<td data-item-code="{{ item.code }}">—</td>
+								</tr>
+								{% endfor %}
+							</tbody>
+						</table>
+
+						{% if proposal.preview.derived_before or proposal.preview.derived_after %}
+						<details>
+							<summary>Производные показатели</summary>
+							<table class="proposal-card__table">
+								<thead>
+									<tr>
+										<th>Показатель</th>
+										<th>Было</th>
+										<th>Стало</th>
+									</tr>
+								</thead>
+								<tbody>
+									{% for code, value in proposal.preview.derived_after.items() %}
+									<tr>
+										<td><code>{{ code }}</code></td>
+										<td>{{ proposal.preview.derived_before.get(code, '—') }}</td>
+										<td>{{ value }}</td>
+									</tr>
+									{% endfor %}
+								</tbody>
+							</table>
+						</details>
+						{% endif %}
+					</div>
+
+					{% if proposal.status == 'pending' %}
+					<footer class="proposal-card__actions">
+						{% if proposal.author_id == user.id %}
+						<button type="button" class="btn btn-outline-primary btn-sm"
+								data-proposal-cancel data-proposal-id="{{ proposal.id }}">
+							Отозвать
+						</button>
+						{% endif %}
+
+						{% if is_game_master %}
+						<form class="proposal-decision-form" data-proposal-decision-form
+							  data-proposal-id="{{ proposal.id }}">
+							<div class="proposal-decision-form__checkboxes">
+								{% for item in proposal.items %}
+								<label class="lobby-checkbox">
+									<input type="checkbox" name="accepted" value="{{ item.attribute_code }}"
+										   data-decision-item="{{ item.attribute_code }}" checked>
+									<code>{{ item.attribute_code }}</code> → {{ item.proposed_value }}
+								</label>
+								{% endfor %}
+							</div>
+							<button type="submit" class="btn btn-primary btn-sm"
+									data-proposal-decide-button>
+								Принять выбранные
+							</button>
+						</form>
+						{% endif %}
+					</footer>
+					{% endif %}
+				</li>
+				{% endfor %}
+			</ul>
+			{% else %}
+			<p>Предложений пока нет.</p>
+			{% endif %}
+		</div>
+	</section>
+
+	<noscript>
+		<p>Для подачи изменений и решения предложений нужен JavaScript.</p>
+	</noscript>
+</section>
+{% endblock %}

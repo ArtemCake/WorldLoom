@@ -172,6 +172,7 @@ class User(Base):
 	chat_messages: Mapped[list["Message"]] = relationship(
 		"Message",
 		back_populates="sender",
+		foreign_keys="Message.sender_id",
 	)
 	uploaded_assets: Mapped[list["UploadedAsset"]] = relationship(
 		"UploadedAsset",

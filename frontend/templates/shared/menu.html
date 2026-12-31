@@ -19,10 +19,13 @@
 		
 		<nav class="main-nav" aria-label="Основная навигация">
 			{% if menu_user %}
-			<a href="/games" class="nav-link">Игры</a>
-			<a href="/friends" class="nav-link">Друзья</a>
-			<a href="/maps" class="nav-link">Карты</a>
-			{% endif %}
+                <a href="/games" class="nav-link">Игры</a>
+                <a href="/my-characters" class="nav-link">Персонажи</a>
+                <a href="/my-worlds" class="nav-link">Миры</a>
+                <a href="/friends" class="nav-link">Друзья</a>
+                <a href="/maps" class="nav-link">Карты</a>
+                <a href="/media" class="nav-link">Медиа</a>
+                {% endif %}
 			
 			{% for title, links in menu_groups %}
 			<div class="nav-dropdown">

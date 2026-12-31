@@ -1,0 +1,89 @@
+/* frontend/src/styles/pages/_media.scss */
+
+/*
+ * Страница медиатеки: сетка карточек ассетов и список заданий AI-генерации.
+ * Оболочка страницы — `.catalog` (см. pages/catalog), здесь только правила
+ * карточек медиа и строк заданий.
+ */
+
+.media-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+    gap: 1rem;
+    margin-bottom: 1rem;
+}
+
+.media-card {
+    display: grid;
+    gap: 0.65rem;
+    align-content: start;
+    min-width: 0;
+    padding: 1rem;
+    border: 1px solid var(--color-border-subtle);
+    border-radius: 0.6rem;
+    background: var(--color-bg-panel);
+
+    &__head {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    &__name {
+        margin: 0;
+        font-size: 0.95rem;
+        overflow-wrap: anywhere;
+    }
+
+    &__thumb {
+        width: 100%;
+        max-height: 12rem;
+        border-radius: 0.4rem;
+        object-fit: contain;
+        background: var(--color-bg-panel-alt);
+    }
+
+    &__actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+}
+
+.media-job {
+    display: grid;
+    min-width: 0;
+    gap: 0.35rem;
+
+    &__title {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        align-items: center;
+    }
+
+    &__model {
+        font-weight: 600;
+    }
+
+    &__prompt {
+        margin: 0;
+        color: var(--color-text-secondary);
+        overflow-wrap: anywhere;
+    }
+
+    &__meta {
+        margin: 0;
+        color: var(--color-text-secondary);
+        font-size: 0.85rem;
+    }
+
+    &__error {
+        margin: 0;
+        color: var(--color-text-danger, currentColor);
+        font-size: 0.85rem;
+        overflow-wrap: anywhere;
+    }
+}

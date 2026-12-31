@@ -1,0 +1,87 @@
+<!-- frontend/templates/media/library.html -->
+
+{% extends "base.html" %}
+
+{% block title %}
+Медиа — {{ project_name }}
+{% endblock %}
+
+{% block content %}
+<section class="catalog catalog--media"
+         data-media-page
+         data-current-user="{{ user.id if user else '' }}"
+         data-media-max-bytes="{{ media_max_bytes }}">
+
+        <header class="catalog__header">
+                <p class="catalog__eyebrow">Библиотека</p>
+                <h1>Медиа</h1>
+                <p class="catalog__intro">Загруженные изображения и задания AI-генерации. Файлы выдаются только участникам с правом просмотра.</p>
+        </header>
+
+        <p class="catalog__message" data-media-message role="status" aria-live="polite">
+                Загрузка…
+        </p>
+
+        <p data-media-login hidden>
+                <a href="/login" class="btn btn-primary">Войти в аккаунт</a>
+        </p>
+
+        <div data-media-content hidden>
+                <section class="catalog__panel">
+                        <h2>Загрузить изображение</h2>
+                        <form class="catalog__form" data-media-upload-form>
+                                <label class="catalog__field catalog__field--wide">
+                                        <span>Файл (JPEG, PNG, WebP или GIF, до {{ (media_max_bytes // 1048576) }} МБ)</span>
+                                        <input type="file"
+                                               data-media-file
+                                               accept="image/jpeg,image/png,image/webp,image/gif"
+                                               required>
+                                </label>
+                                <label class="catalog__field catalog__field--wide">
+                                        <span>Описание для AI (необязательно)</span>
+                                        <textarea data-media-ai-prompt
+                                                  maxlength="2000"
+                                                  placeholder="Что сгенерировать или как описать изображение"></textarea>
+                                </label>
+                                <label class="catalog__field">
+                                        <span class="catalog__checkbox">
+                                                <input type="checkbox" data-media-public>
+                                                <span>Публичный доступ</span>
+                                        </span>
+                                </label>
+                                <div class="catalog__form-actions">
+                                        <button type="submit" class="btn btn-primary" data-media-upload>Загрузить</button>
+                                </div>
+                        </form>
+                        <p class="catalog__message" data-media-upload-message hidden></p>
+                </section>
+
+                <section class="catalog__panel">
+                        <h2>Ассеты</h2>
+                        <div class="media-grid" data-media-list></div>
+                        <div class="catalog__actions">
+                                <button type="button" class="btn btn-outline-primary" data-media-more hidden>
+                                        Загрузить ещё
+                                </button>
+                        </div>
+                </section>
+
+                <section class="catalog__panel">
+                        <h2>Задания AI-генерации</h2>
+                        <p class="catalog__card-text">
+                                Статусы обновляются при перезагрузке страницы; автоматического слежения за очередью нет.
+                        </p>
+                        <ul class="catalog__people" data-media-ai-jobs></ul>
+                        <div class="catalog__actions">
+                                <button type="button" class="btn btn-outline-primary" data-media-ai-more hidden>
+                                        Показать ещё
+                                </button>
+                        </div>
+                </section>
+        </div>
+
+        <noscript>
+                <p>Для работы с медиатекой нужен JavaScript.</p>
+        </noscript>
+</section>
+{% endblock %}

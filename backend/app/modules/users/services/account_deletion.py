@@ -1,6 +1,12 @@
 # backend/app/modules/users/services/account_deletion.py
 
-"""Деактивация и удаление аккаунта с фиксацией изменений одной транзакцией."""
+"""Деактивация и удаление аккаунта с фиксацией изменений одной транзакцией.
+
+При безвозвратном удалении содержимое владельца сначала проходит через архив
+(``content_archive``): кампании и использованные публикации архивируются без
+передачи, неопубликованные разработки удаляются. Деактивация содержимое не
+затрагивает: прежняя видимость и права сохраняются.
+"""
 
 import asyncio
 from datetime import datetime, timezone
@@ -12,6 +18,7 @@ from backend.app.modules.auth.services.passwords import verify_password
 from backend.app.modules.users.errors import AccountDeletionConflict, CurrentPasswordInvalid, LocalPasswordRequired
 from backend.app.modules.users.models.user import User
 from backend.app.modules.users.services.avatars import remove_owned_avatar
+from backend.app.modules.users.services.content_archive import archive_owner_content
 from backend.app.modules.users.services.users import get_user_by_id, lock_current_user
 
 
@@ -26,6 +33,10 @@ async def _commit_account_deletion(session: AsyncSession, user: User, *, permane
 		user.active_session_token = None
 
 		if permanent:
+			# Архив содержимого готовится до удаления аккаунта: кампании и
+			# использованные публикации архивируются, неопубликованные разработки
+			# удаляются, права не передаются (ТЗ §9, ПР-33).
+			await archive_owner_content(session, user.id)
 			# Сохранить ORM-каскады старой реализации, а не обходить их прямым DELETE.
 			await session.delete(user)
 		else:
@@ -35,8 +46,16 @@ async def _commit_account_deletion(session: AsyncSession, user: User, *, permane
 			user.updated_at = now
 
 		await session.commit()
-	except IntegrityError:
+	except IntegrityError as exc:
 		await session.rollback()
+		# Причина отказа фиксируется в журнале: имя ограничения не раскрывает
+		# содержимое, но позволяет диагностировать конфликт повторной операции.
+		diag = getattr(getattr(exc, "orig", None), "diag", None)
+		constraint = getattr(diag, "constraint_name", None) or getattr(diag, "table_name", None)
+		log.warning(
+			"Удаление аккаунта отклонено ограничением связи: %s",
+			constraint or type(getattr(exc, "orig", None)).__name__,
+		)
 		raise AccountDeletionConflict() from None
 	except Exception:
 		await session.rollback()

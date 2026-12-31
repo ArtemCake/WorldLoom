@@ -1,0 +1,137 @@
+<!-- frontend/templates/characters/my-characters.html -->
+
+{% extends "base.html" %}
+
+{% block title %}
+Мои персонажи — {{ project_name }}
+{% endblock %}
+
+{% block content %}
+<section class="catalog catalog--characters"
+         data-characters-page
+         data-current-user="{{ user.id if user else '' }}">
+
+        <header class="catalog__header">
+                <p class="catalog__eyebrow">Личное</p>
+                <h1>Мои персонажи</h1>
+                <p class="catalog__intro">Шаблоны персонажей по опубликованным правилам: состояние, производные показатели и копия в игру</p>
+        </header>
+
+        <p class="catalog__message" data-characters-message role="status" aria-live="polite">
+                Загрузка…
+        </p>
+
+        <p data-characters-login hidden>
+                <a href="/login" class="btn btn-primary">Войти в аккаунт</a>
+        </p>
+
+        <div data-characters-content hidden>
+                <section class="catalog__panel">
+                        <form class="catalog__form" data-character-create-form>
+                                <h2>Создать персонажа</h2>
+                                <label class="catalog__field">
+                                        <span>Имя персонажа</span>
+                                        <input type="text"
+                                               data-character-name
+                                               maxlength="100"
+                                               placeholder="Например: Торвар Боевой"
+                                               autocomplete="off"
+                                               required>
+                                </label>
+                                <label class="catalog__field">
+                                        <span>Игровая система</span>
+                                        <select data-character-system></select>
+                                </label>
+                                <p class="catalog__field catalog__field--wide" data-character-create-hint>
+                                        Выберите систему с опубликованной механикой — она задаст доступные характеристики.
+                                </p>
+                                <div class="catalog__form-actions">
+                                        <button type="submit" class="btn btn-primary" data-character-create>Создать</button>
+                                </div>
+                        </form>
+                </section>
+
+                <section class="catalog__panel">
+                        <h2>Мои шаблоны</h2>
+                        <ul class="catalog__people" data-character-list></ul>
+                        <div class="catalog__actions">
+                                <button type="button" class="btn btn-outline-primary" data-character-more hidden>
+                                        Загрузить ещё
+                                </button>
+                        </div>
+                </section>
+
+                <section class="catalog__panel" data-character-card hidden>
+                        <div class="catalog__card-head">
+                                <h2 data-character-title>Персонаж</h2>
+                                <div class="catalog__actions">
+                                        <span class="catalog__badge" data-character-revision>рев. 1</span>
+                                        <button type="button" class="btn btn-outline-primary btn-sm" data-character-close>К списку</button>
+                                </div>
+                        </div>
+
+                        <form class="catalog__form" data-character-rename-form>
+                                <label class="catalog__field">
+                                        <span>Переименовать</span>
+                                        <input type="text"
+                                               data-character-rename
+                                               maxlength="100"
+                                               autocomplete="off">
+                                </label>
+                                <div class="catalog__form-actions">
+                                        <button type="submit" class="btn btn-outline-primary" data-character-rename-run>
+                                                Сохранить имя
+                                        </button>
+                                </div>
+                        </form>
+
+                        <form data-character-state-form>
+                                <div data-character-state-fields></div>
+                                <p class="catalog__message" data-character-state-message hidden></p>
+                                <div class="catalog__form-actions">
+                                        <button type="submit" class="btn btn-primary" data-character-state-save>
+                                                Сохранить состояние
+                                        </button>
+                                </div>
+                        </form>
+
+                        <section class="catalog__panel">
+                                <h3>Производные показатели</h3>
+                                <dl class="catalog__facts" data-character-derived></dl>
+                        </section>
+
+                        <section class="catalog__panel">
+                                <h3>Копия в игру</h3>
+                                <p class="catalog__card-text" data-character-sheet-hint>
+                                        Шаблон копируется в игру, где закреплена та же публикация правил.
+                                </p>
+                                <div class="catalog__toolbar">
+                                        <label class="catalog__field">
+                                                <span>Игра</span>
+                                                <select data-character-sheet-game></select>
+                                        </label>
+                                        <label class="catalog__field">
+                                                <span>Заметка версии (необязательно)</span>
+                                                <input type="text"
+                                                       data-character-sheet-note
+                                                       maxlength="200"
+                                                       autocomplete="off">
+                                        </label>
+                                </div>
+                                <div class="catalog__actions">
+                                        <button type="button" class="btn btn-primary" data-character-sheet-copy>
+                                                Создать лист в игре
+                                        </button>
+                                        <button type="button" class="btn btn-danger" data-character-delete>
+                                                Удалить шаблон
+                                        </button>
+                                </div>
+                        </section>
+                </section>
+        </div>
+
+        <noscript>
+                <p>Для работы с персонажами нужен JavaScript.</p>
+        </noscript>
+</section>
+{% endblock %}

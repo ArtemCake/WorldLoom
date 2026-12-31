@@ -12,6 +12,7 @@ from backend.app.modules.games.routers.lobby import router as lobby_router
 from backend.app.modules.games.routers.npc_behaviour import router as npc_behaviour_router
 from backend.app.modules.games.routers.proposals import router as proposals_router
 from backend.app.modules.games.routers.rollback import router as rollback_router
+from backend.app.modules.games.routers.sse import router as sse_router
 
 
 router = APIRouter()
@@ -21,3 +22,4 @@ router.include_router(game_state_router)
 router.include_router(npc_behaviour_router)
 router.include_router(chat_router)
 router.include_router(rollback_router)
+router.include_router(sse_router)

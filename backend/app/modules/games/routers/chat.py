@@ -5,6 +5,10 @@
 Доступ проверяется общим слоем game_state_access. Удаление сообщения
 помечает его скрытым для игроков (deleted_for_players) и очищает текст:
 мастер и автор сохраняют возможность видеть факт сообщения в журнале.
+Своё удаление автора и модерационное удаление мастера различаются видом
+решения (deletion_kind) и исполнителем (deleted_by_id). Закрытая сессия
+остаётся доступной только для чтения: все write-маршруты, включая каналы,
+требуют активной сессии.
 
 Все write-маршруты завершаются через write_operation: проверка результата
 до commit и ожидание фиксации.
@@ -30,10 +34,16 @@ from backend.app.modules.games.dependencies import (
     WRITE_DEPENDENCIES,
     write_operation,
 )
-from backend.app.modules.games.models.communication import Chat as ChatModel, Message as MessageModel
+from backend.app.modules.games.models.communication import (
+    DELETION_KIND_AUTHOR,
+    DELETION_KIND_MODERATION,
+    Chat as ChatModel,
+    Message as MessageModel,
+)
 from backend.app.modules.games.models.lobby import DiceRoll
 from backend.app.modules.games.schemas.chat import ChatCreate, ChatRead, MessageCreate, MessageEdit, MessageRead
 from backend.app.modules.games.services import game_state_access as access
+from backend.app.modules.games.services.event_bus import event_bus
 from backend.app.web.exception_handlers import GameErrorRoute
 
 
@@ -140,7 +150,10 @@ async def list_chat_channels(session_id: UUID, actor_id: ActorId, session: Opera
                operation_id="deleteChatChannel", dependencies=WRITE_DEPENDENCIES)
 async def delete_chat_channel(session_id: UUID, chat_id: UUID, actor_id: ActorId,
                               session: OperationSession) -> Response:
-    await access.get_session_context(session, session_id, actor_id, write=True, master_only=True)
+    # Закрытая сессия остаётся доступной только для чтения: удаление канала
+    # запрещено и после её завершения (ТЗ §14.2, ПР-50).
+    await access.get_session_context(session, session_id, actor_id, write=True, master_only=True,
+                                     require_active=True)
     channel = await _get_channel(session, session_id, chat_id)
 
     async def _remove() -> None:
@@ -202,10 +215,22 @@ async def post_message(session_id: UUID, chat_id: UUID, data: MessageCreate, act
         dice_roll_id=data.dice_roll_id,
     )
 
-    return await write_operation(
+    result = await write_operation(
         session,
         _message_result(session, _added(session, message)),
     )
+
+    # Publish event to game session subscribers.
+    await event_bus.publish(
+        context.game.id,
+        "chat.message_created",
+        {
+            "chat_id": str(chat_id),
+            "message": result.model_dump(mode="json"),
+        },
+    )
+
+    return result
 
 
 @router.get("/{session_id}/chats/{chat_id}/messages", response_model=list[MessageRead],
@@ -273,8 +298,14 @@ async def delete_message(session_id: UUID, chat_id: UUID, message_id: UUID, acto
     if message.sender_id != actor_id and not context.is_master:
         raise errors.GameAccessDenied("Нет прав на удаление этого сообщения")
 
+    # Своё удаление автора и модерационное удаление мастера различаются видом
+    # решения и исполнителем (ТЗ §14.2): аудит административного удаления
+    # не должен выглядеть как отзыв реплики её автором.
+    is_own_removal = message.sender_id == actor_id
     message.deleted_for_players = True
     message.content = ""
+    message.deleted_by_id = actor_id
+    message.deletion_kind = DELETION_KIND_AUTHOR if is_own_removal else DELETION_KIND_MODERATION
 
     await write_operation(session, _flush_only(session))
     return Response(status_code=204)

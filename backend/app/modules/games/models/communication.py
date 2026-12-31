@@ -5,10 +5,17 @@
 from __future__ import annotations
 from datetime import datetime
 from uuid import UUID, uuid4
-from sqlalchemy import (Boolean, DateTime, ForeignKey, String, Text, inspect, text)
+from sqlalchemy import (Boolean, CheckConstraint, DateTime, ForeignKey, String, Text, inspect, text)
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.app.infrastructure.database.base import Base
+
+
+#: Вид удаления сообщения (ПР-50, ТЗ §14.2): своё удаляет автор, чужое —
+#: мастер как модерацию. Значения совпадают с CHECK-ограничением таблицы.
+DELETION_KIND_AUTHOR = "author"
+DELETION_KIND_MODERATION = "moderation"
+DELETION_KINDS: frozenset[str] = frozenset({DELETION_KIND_AUTHOR, DELETION_KIND_MODERATION})
 
 
 class Chat(Base):
@@ -117,18 +124,41 @@ class Message(Base):
 		default=False,
 		nullable=False,
 	)
+	# Кто и в каком качестве удалил сообщение: автор убирает своё, мастер —
+	# чужое как модерацию. Исполнитель обязателен для аудита административных
+	# решений; удаление аккаунта оставляет факт удаления без ссылки на автора.
+	deleted_by_id: Mapped[UUID | None] = mapped_column(
+		PG_UUID(as_uuid=True),
+		ForeignKey("users.id", ondelete="SET NULL"),
+		nullable=True,
+		index=True,
+	)
+	deletion_kind: Mapped[str | None] = mapped_column(
+		String(20),
+		nullable=True,
+	)
 	created_at: Mapped[datetime] = mapped_column(
 		DateTime(timezone=True),
 		server_default=text("now()"),
+	)
+
+	__table_args__ = (
+		CheckConstraint(
+			"deletion_kind IS NULL OR deletion_kind IN ('author', 'moderation')",
+			name="ck_messages_deletion_kind",
+		),
 	)
 
 	chat: Mapped["Chat"] = relationship(
 		"Chat",
 		back_populates="messages",
 	)
+	# Внешний ключ на users в таблице два (автор и удаливший), поэтому выбор
+	# ключа задан явно: иначе SQLAlchemy не смог бы сопоставить связи.
 	sender: Mapped["User | None"] = relationship(
 		"User",
 		back_populates="chat_messages",
+		foreign_keys="Message.sender_id",
 	)
 	npc: Mapped["NPC | None"] = relationship("NPC")
 	dice_roll: Mapped["DiceRoll | None"] = relationship("DiceRoll")

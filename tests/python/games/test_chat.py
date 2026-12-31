@@ -447,3 +447,212 @@ class ChatRouterTests(PostgresTestCase):
             )
 
         self.assertEqual(second_messages, [])
+
+    async def _end_session(self) -> None:
+        """Закрыть игровую сессию: дальше она доступна только для чтения."""
+        async with self.sessions() as session:
+            await session.execute(
+                text("UPDATE sessions SET is_active = false WHERE id = :sid"),
+                {"sid": self.session_id},
+            )
+            await session.commit()
+
+    async def _stored_message(self, message_id) -> dict:
+        async with self.sessions() as session:
+            return (
+                await session.execute(select(_MESSAGES).where(_MESSAGES.c.id == message_id))
+            ).mappings().one()
+
+    # ------------------------------------------------------------------ #
+    #  Удаление: своё и модерационное (ПР-50, ТЗ §14.2)
+    # ------------------------------------------------------------------ #
+
+    async def test_author_deletion_records_author_kind(self):
+        channel_id = await self._create_channel()
+
+        async with self.sessions() as session:
+            message = await chat_router.post_message(
+                self.session_id, channel_id, MessageCreate(content="Своё"), self.member_id, session
+            )
+
+        async with self.sessions() as session:
+            await chat_router.delete_message(
+                self.session_id, channel_id, message.id, self.member_id, session
+            )
+
+        stored = await self._stored_message(message.id)
+
+        self.assertTrue(stored["deleted_for_players"])
+        self.assertEqual(stored["content"], "")
+        self.assertEqual(stored["deletion_kind"], "author")
+        self.assertEqual(stored["deleted_by_id"], self.member_id)
+
+    async def test_master_moderation_deletion_records_kind_and_actor(self):
+        channel_id = await self._create_channel()
+
+        async with self.sessions() as session:
+            message = await chat_router.post_message(
+                self.session_id, channel_id, MessageCreate(content="Чужое"), self.member_id, session
+            )
+
+        async with self.sessions() as session:
+            await chat_router.delete_message(
+                self.session_id, channel_id, message.id, self.master_id, session
+            )
+
+        stored = await self._stored_message(message.id)
+
+        self.assertTrue(stored["deleted_for_players"])
+        self.assertEqual(stored["deletion_kind"], "moderation")
+        self.assertEqual(stored["deleted_by_id"], self.master_id)
+
+    async def test_master_deleting_own_message_is_author_kind(self):
+        channel_id = await self._create_channel()
+
+        async with self.sessions() as session:
+            message = await chat_router.post_message(
+                self.session_id, channel_id, MessageCreate(content="Своё мастера"), self.master_id, session
+            )
+
+        async with self.sessions() as session:
+            await chat_router.delete_message(
+                self.session_id, channel_id, message.id, self.master_id, session
+            )
+
+        stored = await self._stored_message(message.id)
+
+        self.assertEqual(stored["deletion_kind"], "author")
+        self.assertEqual(stored["deleted_by_id"], self.master_id)
+
+    async def test_npc_message_removal_is_moderation(self):
+        channel_id = await self._create_channel()
+
+        async with self.sessions() as session:
+            npc = NPC(
+                system_id=self.system_id,
+                name="Страж",
+                armor_class=10,
+                hit_points=5,
+                ability_scores={},
+                is_active=True,
+                visibility_scope="public",
+            )
+            session.add(npc)
+            await session.commit()
+            npc_id = npc.id
+
+        async with self.sessions() as session:
+            message = await chat_router.post_message(
+                self.session_id,
+                channel_id,
+                MessageCreate(content="Реплика НПС", is_from_npc=True, npc_id=npc_id),
+                self.master_id,
+                session,
+            )
+
+        async with self.sessions() as session:
+            await chat_router.delete_message(
+                self.session_id, channel_id, message.id, self.master_id, session
+            )
+
+        stored = await self._stored_message(message.id)
+
+        # Игровая реплика не имеет автора-пользователя, поэтому её снятие
+        # мастером остаётся модерационным решением.
+        self.assertIsNone(stored["sender_id"])
+        self.assertEqual(stored["deletion_kind"], "moderation")
+        self.assertEqual(stored["deleted_by_id"], self.master_id)
+
+    async def test_member_cannot_delete_others_message(self):
+        channel_id = await self._create_channel()
+
+        async with self.sessions() as session:
+            message = await chat_router.post_message(
+                self.session_id, channel_id, MessageCreate(content="Чужое"), self.member_id, session
+            )
+
+        async with self.sessions() as session:
+            with self.assertRaises(errors.GameAccessDenied):
+                await chat_router.delete_message(
+                    self.session_id, channel_id, message.id, self.other_member_id, session
+                )
+
+    async def test_deletion_kind_visible_in_read_model(self):
+        channel_id = await self._create_channel()
+
+        async with self.sessions() as session:
+            message = await chat_router.post_message(
+                self.session_id, channel_id, MessageCreate(content="Скрыть"), self.member_id, session
+            )
+
+        async with self.sessions() as session:
+            await chat_router.delete_message(
+                self.session_id, channel_id, message.id, self.master_id, session
+            )
+
+        async with self.sessions() as session:
+            visible_to_master = await chat_router.list_chat_messages(
+                self.session_id, channel_id, self.master_id, session, limit=100, offset=0
+            )
+
+        self.assertEqual(len(visible_to_master), 1)
+        self.assertEqual(visible_to_master[0].deletion_kind, "moderation")
+        self.assertEqual(visible_to_master[0].deleted_by_id, self.master_id)
+
+    # ------------------------------------------------------------------ #
+    #  Закрытая сессия: только чтение (ПР-50, ТЗ §14.2)
+    # ------------------------------------------------------------------ #
+
+    async def test_closed_session_rejects_channel_creation(self):
+        await self._end_session()
+
+        async with self.sessions() as session:
+            with self.assertRaises(errors.GameStateConflict):
+                await chat_router.create_chat_channel(
+                    self.session_id,
+                    ChatCreate(name="Поздно", chat_type="global", is_global=True),
+                    self.master_id,
+                    session,
+                )
+
+    async def test_closed_session_rejects_channel_deletion(self):
+        channel_id = await self._create_channel()
+        await self._end_session()
+
+        async with self.sessions() as session:
+            with self.assertRaises(errors.GameStateConflict):
+                await chat_router.delete_chat_channel(
+                    self.session_id, channel_id, self.master_id, session
+                )
+
+    async def test_closed_session_rejects_new_message(self):
+        channel_id = await self._create_channel()
+        await self._end_session()
+
+        async with self.sessions() as session:
+            with self.assertRaises(errors.GameStateConflict):
+                await chat_router.post_message(
+                    self.session_id, channel_id, MessageCreate(content="Поздно"), self.member_id, session
+                )
+
+    async def test_closed_session_allows_reading(self):
+        channel_id = await self._create_channel()
+
+        async with self.sessions() as session:
+            await chat_router.post_message(
+                self.session_id, channel_id, MessageCreate(content="До закрытия"), self.member_id, session
+            )
+
+        await self._end_session()
+
+        async with self.sessions() as session:
+            channels = await chat_router.list_chat_channels(self.session_id, self.member_id, session)
+
+        async with self.sessions() as session:
+            messages = await chat_router.list_chat_messages(
+                self.session_id, channel_id, self.member_id, session, limit=100, offset=0
+            )
+
+        self.assertEqual(len(channels), 1)
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0].content, "До закрытия")

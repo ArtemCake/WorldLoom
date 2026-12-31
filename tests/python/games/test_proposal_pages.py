@@ -112,7 +112,7 @@ class ProposalPageTests(unittest.IsolatedAsyncioTestCase):
 
 	async def test_page_requires_authentication(self):
 		"""Аноним не получает доступ к странице предложений."""
-		response = await self.client.get(f"/games/{uuid4()}/proposals")
+		response = await self.client.get(f"/games/{uuid4()}/sheet-proposals")
 
 		# FastAPI вернёт 401 или 403 в зависимости от настроек аутентификации.
 		self.assertIn(response.status_code, (401, 403))
@@ -153,7 +153,7 @@ class ProposalPageTests(unittest.IsolatedAsyncioTestCase):
 		with patch.object(pages, "render_page", renderer), \
 		     patch.object(lobby_service, "get_game", fake_get_game), \
 		     patch.object(sheet_proposal_service, "list_proposals", fake_list_proposals):
-			response = await self.client.get(f"/games/{game.id}/proposals")
+			response = await self.client.get(f"/games/{game.id}/sheet-proposals")
 
 		self.assertEqual(response.status_code, 200, response.text)
 		self.assertEqual(renderer.call_args.args[1], "games/proposals.html")
@@ -203,7 +203,7 @@ class ProposalPageTests(unittest.IsolatedAsyncioTestCase):
 		with patch.object(pages, "render_page", renderer), \
 		     patch.object(lobby_service, "get_game", fake_get_game), \
 		     patch.object(sheet_proposal_service, "list_proposals", fake_list_proposals):
-			response = await self.client.get(f"/games/{game.id}/proposals")
+			response = await self.client.get(f"/games/{game.id}/sheet-proposals")
 
 		self.assertEqual(response.status_code, 200, response.text)
 
@@ -232,7 +232,7 @@ class ProposalPageTests(unittest.IsolatedAsyncioTestCase):
 		with patch.object(pages, "render_page", renderer), \
 		     patch.object(lobby_service, "get_game", fake_get_game), \
 		     patch.object(sheet_proposal_service, "list_proposals", fake_list_proposals):
-			response = await self.client.get(f"/games/{game.id}/proposals")
+			response = await self.client.get(f"/games/{game.id}/sheet-proposals")
 
 		self.assertEqual(response.status_code, 200, response.text)
 

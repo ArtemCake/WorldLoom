@@ -1,6 +1,15 @@
 # backend/app/modules/games/routers/sse.py
 
-"""SSE endpoint for realtime game session updates."""
+"""SSE endpoint for realtime game session updates.
+
+Односторонний поток событий от сервера к клиенту (ТЗ §14.2: живое
+обновление чата и состояния стола). Доступ проверяется lobby_service.get_game:
+мастер или активный участник партии, иначе GameAccessDenied → 403.
+
+Сессия БД используется только до начала стриминга (проверка доступа);
+внутри генератора событий запрос к БД не выполняется, поэтому её жизненный
+цикл, управляемый зависимостью, завершению стрима не мешает.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +17,7 @@ import asyncio
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,85 +26,57 @@ from backend.app.modules.auth.dependencies import get_current_user
 from backend.app.modules.games.services import lobby_service
 from backend.app.modules.games.services.event_bus import event_bus
 from backend.app.modules.users.models.user import User
+from backend.app.web.exception_handlers import GameErrorRoute
 
-router = APIRouter(prefix="/games", tags=["game-sse"])
+router = APIRouter(prefix="/games", tags=["game-sse"], route_class=GameErrorRoute)
 
 GameUser = Annotated[User, Depends(get_current_user)]
 GameSession = Annotated[AsyncSession, Depends(get_async_session)]
 
 
-@router.get("/{game_id}/events")
+@router.get("/{game_id}/events", operation_id="streamGameEvents")
 async def game_events_stream(
     game_id: UUID,
     user: GameUser,
     session: GameSession,
 ) -> StreamingResponse:
-    """SSE stream for game session realtime events.
-    
-    Subscribes to game session events and streams them to the client.
-    Client must be a member of the game (master or participant).
-    
-    Events include:
-    - chat.message_created: New chat message
-    - combat.state_changed: Combat state updated
-    - map.token_moved: Token moved on map
-    - session.state_changed: Session state changed
+    """Поток событий игровой игры: чат, бой, токены, сессия.
+
+    Клиент обязан быть мастером игры или активным участником партии.
+    События доставляются в формате Server-Sent Events:
+    ``data: {"type": ..., "payload": ..., "timestamp": ...}``.
     """
-    # Verify user has access to the game.
-    game = await lobby_service.get_game(session, game_id, user.id)
-    
-    # Check if user is master or participant.
-    is_master = game.master_id == user.id
-    is_participant = await _is_game_participant(session, game_id, user.id)
-    
-    if not (is_master or is_participant):
-        # Return 403 Forbidden.
-        from fastapi import HTTPException
-        raise HTTPException(status_code=403, detail="Access denied")
-    
-    # Subscribe to events.
+    # Доступ: мастер или участник; GameAccessDenied/GameNotFound
+    # обрабатываются GameErrorRoute в 403/404.
+    await lobby_service.get_game(session, game_id, user.id)
+
+    # Подписка на события игры.
     queue = await event_bus.subscribe(game_id)
-    
+
     async def event_stream():
-        """Generate SSE events from queue."""
+        """Генератор событий SSE из очереди подписки."""
         try:
             while True:
                 event = await queue.get()
-                
+
                 if event is None:
-                    # Sentinel value: stop streaming.
+                    # Сигнальное значение: остановить стрим.
                     break
-                
+
                 yield event.to_sse()
         except asyncio.CancelledError:
-            # Client disconnected.
+            # Клиент отключился.
             pass
         finally:
-            # Unsubscribe on cleanup.
+            # Отписка при завершении стрима.
             await event_bus.unsubscribe(game_id, queue)
-    
+
     return StreamingResponse(
         event_stream(),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",  # Disable nginx buffering.
+            "X-Accel-Buffering": "no",  # Отключить буферизацию nginx.
         },
     )
-
-
-async def _is_game_participant(session: AsyncSession, game_id: UUID, user_id: UUID) -> bool:
-    """Check if user is a participant in the game.
-    
-    Queries the game_participants table.
-    """
-    from backend.app.modules.games.models import GameParticipant
-    
-    result = await session.execute(
-        select(GameParticipant)
-        .where(GameParticipant.game_id == game_id)
-        .where(GameParticipant.user_id == user_id)
-        .limit(1)
-    )
-    return result.scalar_one_or_none() is not None

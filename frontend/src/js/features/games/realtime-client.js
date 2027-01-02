@@ -47,7 +47,7 @@ export class RealtimeClient {
 
         this.eventSource.onerror = (error) => {
             console.error('[Realtime] Connection error:', error);
-            this.disconnect();
+            this.closeSource();
 
             if (this.shouldReconnect) {
                 this.scheduleReconnect();
@@ -56,15 +56,21 @@ export class RealtimeClient {
     }
 
     /**
-     * Disconnect from SSE stream.
+     * Close the current EventSource without disabling reconnection.
      */
-    disconnect() {
-        this.shouldReconnect = false;
-        
+    closeSource() {
         if (this.eventSource) {
             this.eventSource.close();
             this.eventSource = null;
         }
+    }
+
+    /**
+     * Disconnect from SSE stream.
+     */
+    disconnect() {
+        this.shouldReconnect = false;
+        this.closeSource();
     }
 
     /**

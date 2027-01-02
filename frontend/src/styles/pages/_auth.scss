@@ -18,3 +18,51 @@
     font-size: 0.9rem;
     text-align: left;
 }
+
+/* Кнопки входа через внешних провайдеров OAuth 2.0 */
+.auth-oauth {
+    margin-top: 1.25rem;
+
+    &__divider {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin-bottom: 0.75rem;
+        color: var(--color-text-secondary);
+        font-size: 0.85rem;
+        text-align: center;
+
+        &::before,
+        &::after {
+            content: "";
+            flex: 1;
+            height: 1px;
+            background: var(--color-border, rgba(255, 255, 255, 0.15));
+        }
+    }
+
+    &__list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+
+    &__btn {
+        display: block;
+        padding: 0.6rem 1rem;
+        border: 1px solid var(--color-border, rgba(255, 255, 255, 0.2));
+        border-radius: 8px;
+        background: var(--color-surface, rgba(255, 255, 255, 0.06));
+        color: var(--color-text, inherit);
+        font-size: 0.95rem;
+        text-align: center;
+        text-decoration: none;
+        transition: border-color 0.15s ease, background 0.15s ease;
+
+        &:hover {
+            border-color: var(--accent-magic);
+            background: var(--color-surface-hover, rgba(255, 255, 255, 0.12));
+            text-decoration: none;
+        }
+    }
+}

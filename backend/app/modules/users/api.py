@@ -23,6 +23,7 @@ import asyncio
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import EmailStr
 from starlette.responses import FileResponse, JSONResponse, Response
+from backend.app.modules.users.services.achievements import get_user_achievements
 from backend.app.modules.users.services.avatars import get_avatar_path, normalize_avatar_url, prepare_avatar
 from backend.app.modules.users.services.profile import change_password, update_own_roles, update_theme, update_user_profile
 
@@ -52,6 +53,27 @@ async def get_profile_data(user: CurrentUser) -> ProfileResponseDTO:
 		is_email_verified=user.is_email_verified,
 		profile_settings=ProfileSettingsDTO(**(user.profile_settings or {})),
 	)
+
+@router.get("/achievements", operation_id="getUserAchievements")
+async def api_get_achievements(session: ProfileSession, user: CurrentUser) -> dict[str, object]:
+	"""Список достижений пользователя с текущим прогрессом и репутацией."""
+	achievements = await get_user_achievements(session, user.id)
+	return {
+		"reputation": user.reputation,
+		"achievements": [
+			{
+				"code": item.code,
+				"title": item.title,
+				"description": item.description,
+				"target": item.target,
+				"reputation_reward": item.reputation_reward,
+				"progress": item.progress,
+				"is_completed": item.is_completed,
+				"completed_at": item.completed_at.isoformat() if item.completed_at else None,
+			}
+			for item in achievements
+		],
+	}
 
 @mutations.patch("/roles", operation_id="updateUserRoles")
 async def api_update_roles(session: ProfileSession, user: CurrentUser, roles: list[SystemRole] = Form([])) -> dict[str, object]:

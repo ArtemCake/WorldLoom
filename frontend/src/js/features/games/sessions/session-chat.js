@@ -426,6 +426,32 @@ function initPanel(root) {
         void loadChannels();
     });
 
+    // Realtime: сообщения других участников приходят по SSE-потоку игры.
+    // Панель добавляет сообщение только открытого канала и пропускает
+    // дубликаты (своё сообщение уже добавлено отправкой) и загрузку.
+    document.addEventListener('worldloom:chat-message', (event) => {
+        if (!root.isConnected) return;
+
+        const payload = event.detail;
+        if (!payload || payload.chat_id !== selectedChannelId) return;
+
+        // Во время загрузки сервер вернёт свежие сообщения вместе с этим.
+        if (busy) return;
+
+        const raw = payload.message;
+        if (!raw || typeof raw.id !== 'string' || messages.some((msg) => msg.id === raw.id)) return;
+
+        let msg;
+        try {
+            msg = validateMessage(raw);
+        } catch {
+            return;
+        }
+
+        messages = [msg, ...messages].slice(0, MAX_RECENT);
+        renderMessages(list, empty, messages, canRollback);
+    });
+
     setBusy(false);
     void loadChannels();
 }

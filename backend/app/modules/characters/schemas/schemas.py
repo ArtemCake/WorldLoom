@@ -91,6 +91,30 @@ class CharacterListRead(RulesModel):
 	items: list[CharacterSummary]
 	next_offset: int | None
 
+
+class SheetSummary(RulesModel):
+	"""Краткая карточка игрового листа владельца для списка.
+
+	``character_name`` — имя исходного шаблона; ``None``, если шаблон
+	удалён. ``system_id`` — система игры: по ней клиент выбирает
+	заклинания и предметы каталога. ``has_state`` означает наличие
+	универсального состояния (state_json), а не прежних боевых полей.
+	"""
+
+	id: TransportUUID
+	character_name: str | None
+	game_title: str
+	system_id: TransportUUID
+	revision: int = Field(ge=1)
+	is_active_in_game: bool
+	has_state: bool
+	version_note: str | None
+
+
+class SheetListRead(RulesModel):
+	items: list[SheetSummary]
+	next_offset: int | None
+
 class CharacterMetadataUpdate(RulesModel):
 	"""Изменение имени без изменения игровых значений."""
 

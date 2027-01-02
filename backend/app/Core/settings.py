@@ -109,6 +109,15 @@ class WebAppSettings(BaseSettings):
 	LOGIN_IP_RATE_LIMIT: int = Field(gt=0)
 	LOGIN_IP_RATE_WINDOW_MINUTES: int = Field(gt=0)
 
+	# Внешние провайдеры OAuth 2.0. Провайдер активен,
+	# когда заданы и идентификатор, и секрет приложения.
+	OAUTH_GOOGLE_CLIENT_ID: str | None = None
+	OAUTH_GOOGLE_CLIENT_SECRET: str | None = Field(default=None, repr=False)
+	OAUTH_DISCORD_CLIENT_ID: str | None = None
+	OAUTH_DISCORD_CLIENT_SECRET: str | None = Field(default=None, repr=False)
+	OAUTH_YANDEX_CLIENT_ID: str | None = None
+	OAUTH_YANDEX_CLIENT_SECRET: str | None = Field(default=None, repr=False)
+
 	TIMER_DEFAULT_INTERVAL_MIN: int = Field(
 		default=TIMER_DEFAULT_INTERVAL_MIN,
 		gt=0,

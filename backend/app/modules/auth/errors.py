@@ -50,3 +50,39 @@ class MailDeliveryError(AuthError):
 
 	code = "mail_delivery_error"
 	default_message = "Не удалось отправить письмо. Попробуйте позже."
+
+class OAuthError(AuthError):
+	"""Базовая ошибка внешнего провайдера авторизации."""
+
+	code = "oauth_error"
+	default_message = "Не удалось выполнить вход через внешнего провайдера."
+
+class OAuthProviderError(OAuthError):
+	"""Провайдер отклонил запрос или вернул некорректный ответ."""
+
+	code = "oauth_provider_error"
+	default_message = "Внешний провайдер отклонил запрос. Попробуйте ещё раз."
+
+class OAuthProfileError(OAuthError):
+	"""Провайдер не передал обязательные данные профиля."""
+
+	code = "oauth_profile_error"
+	default_message = "Провайдер не передал необходимые данные профиля."
+
+class OAuthAccountConflict(OAuthError):
+	"""Email провайдера занят другим аккаунтом без подтверждения."""
+
+	code = "oauth_account_conflict"
+	default_message = "Аккаунт с таким email уже существует. Войдите по паролю."
+
+class OAuthAccountUnavailable(OAuthError):
+	"""Связанный аккаунт удалён или заблокирован."""
+
+	code = "oauth_account_unavailable"
+	default_message = "Связанный аккаунт недоступен."
+
+class OAuthLinkConflict(OAuthError):
+	"""Отвязать провайдера нельзя: это единственный способ входа."""
+
+	code = "oauth_link_conflict"
+	default_message = "Нельзя отвязать единственный способ входа в аккаунт."

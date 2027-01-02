@@ -117,7 +117,26 @@
 					</div>
 					{% endif %}
 				</section>
-				
+
+				<div class="profile-oauth" data-oauth-links data-profile-message-target="oauth">
+					<h4 class="profile-subheading">Внешние провайдеры</h4>
+					<div class="message-box" data-oauth-message aria-live="polite"></div>
+					{% if oauth_links %}
+					<ul class="profile-oauth__list">
+						{% for link in oauth_links %}
+						<li class="profile-oauth__item">
+							<span class="profile-oauth__name">{{ link.name }}</span>
+							<button type="button" class="btn btn-outline-danger profile-oauth__unlink" data-oauth-unlink="{{ link.id }}">
+								Отвязать
+							</button>
+						</li>
+						{% endfor %}
+					</ul>
+					{% else %}
+					<p class="profile-oauth__empty">Внешние провайдеры не привязаны. Войти через них можно со страницы входа.</p>
+					{% endif %}
+				</div>
+
 				<form data-profile-form="password" action="/profile/change-password" method="post">
 					<div>
 						<label for="current-password" class="form-label">Текущий пароль</label>
@@ -134,7 +153,14 @@
 					</div>
 				</form>
 			</div>
-			
+
+			<div class="profile-section" data-achievements-root>
+				<h3 class="profile-subheading">Достижения</h3>
+				<div class="profile-achievements" data-achievements aria-live="polite">
+					<p class="profile-achievements__loading">Загрузка…</p>
+				</div>
+			</div>
+
 			<div class="profile-section profile-section--danger">
 				<h3 class="profile-subheading">Опасная зона</h3>
 				<p class="profile-warning-text">Удаление аккаунта прекратит доступ к нему и затронет связанные данные.</p>

@@ -3,15 +3,29 @@
 /**
  * Initialize realtime client for game play page.
  * 
- * Sets up SSE connection and event handlers for chat, combat, and map updates.
+ * Sets up SSE connection and bridges game events to panel modules
+ * through document-level CustomEvents (see sessions/session-*-events.js
+ * and the listeners inside each session panel).
  */
 
 import { initRealtimeClient } from './realtime-client.js';
+import { notifySessionTokensChangedFor } from './sessions/session-token-events.js';
+
+/** Панель чата добавляет сообщение канала (detail: {chat_id, message}). */
+export const CHAT_MESSAGE_EVENT = 'worldloom:chat-message';
+/** Панель боя перезагружает очередь, события и исходы (detail: {session_id, action}). */
+export const COMBAT_CHANGED_EVENT = 'worldloom:combat-changed';
+/** Панель управления сессией показывает подсказку об изменении (detail: {session_id, action}). */
+export const SESSION_CHANGED_EVENT = 'worldloom:session-changed';
 
 const initializedRoots = new WeakSet();
 
 export function initGameRealtime() {
     document.querySelectorAll('[data-game-play]').forEach(initPanel);
+}
+
+function dispatchGameEvent(name, payload) {
+    document.dispatchEvent(new CustomEvent(name, { detail: payload }));
 }
 
 function initPanel(root) {
@@ -29,29 +43,25 @@ function initPanel(root) {
         return;
     }
 
-    // Handle chat messages.
+    // Чат: сообщение нового канала передаётся панели чата сессии.
     client.on('chat.message_created', (payload) => {
-        console.log('[GameRealtime] New chat message:', payload);
-        // TODO: Update chat UI when message is received.
-        // For now, just log. Full integration requires access to chat panel state.
+        dispatchGameEvent(CHAT_MESSAGE_EVENT, payload);
     });
 
-    // Handle combat state changes.
+    // Бой: панели очереди, событий правил и исходов перезагружаются.
     client.on('combat.state_changed', (payload) => {
-        console.log('[GameRealtime] Combat state changed:', payload);
-        // TODO: Update combat UI when state changes.
+        dispatchGameEvent(COMBAT_CHANGED_EVENT, payload);
     });
 
-    // Handle token movements.
+    // Токены: список токенов сессии перезагружается существующим
+    // механизмом worldloom:session-tokens-changed (фильтр по сессии).
     client.on('map.token_moved', (payload) => {
-        console.log('[GameRealtime] Token moved:', payload);
-        // TODO: Update map when token moves.
+        notifySessionTokensChangedFor(payload?.session_id);
     });
 
-    // Handle session state changes.
+    // Сессия: панель управления показывает подсказку об изменении.
     client.on('session.state_changed', (payload) => {
-        console.log('[GameRealtime] Session state changed:', payload);
-        // TODO: Update session UI when state changes.
+        dispatchGameEvent(SESSION_CHANGED_EVENT, payload);
     });
 
     // Cleanup on page unload.

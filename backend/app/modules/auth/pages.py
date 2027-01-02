@@ -9,8 +9,9 @@ from jinja2 import TemplateNotFound
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 from backend.app.modules.auth.dependencies import get_optional_user
 from backend.app.modules.auth.http import AuthErrorRoute
+from backend.app.modules.auth.oauth.service import provider_list_for_page
 from backend.app.modules.users.models.user import User
-from backend.app.web.rendering import render_page
+from backend.app.web.rendering import get_page_settings, render_page
 
 
 router = APIRouter(tags=["auth-pages"], route_class=AuthErrorRoute)
@@ -23,7 +24,10 @@ def _render_auth_page(request: Request, user: User | None, csrf_protect: CsrfPro
 	if user is not None:
 		return RedirectResponse(url="/profile", status_code=302)
 
-	context: dict[str, object] = {"user": None}
+	context: dict[str, object] = {
+		"user": None,
+		"oauth_providers": provider_list_for_page(get_page_settings(request)),
+	}
 	if reset_token is not None:
 		context["reset_token"] = reset_token
 

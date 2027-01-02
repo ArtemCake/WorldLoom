@@ -1,0 +1,15 @@
+<!-- frontend/templates/shared/oauth_buttons.html -->
+{# Кнопки входа через внешних провайдеров OAuth 2.0. #}
+{# Ожидает контекст: oauth_providers — список {id, name}. #}
+{% if oauth_providers %}
+<div class="auth-oauth" data-oauth-buttons>
+	<p class="auth-oauth__divider"><span>или войти через</span></p>
+	<div class="auth-oauth__list">
+		{% for provider in oauth_providers %}
+		<a class="auth-oauth__btn auth-oauth__btn--{{ provider.id }}" href="/auth/oauth/{{ provider.id }}/start">
+			{{ provider.name }}
+		</a>
+		{% endfor %}
+	</div>
+</div>
+{% endif %}

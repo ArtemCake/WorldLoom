@@ -1,0 +1,35 @@
+/* frontend/src/styles/pages/_sheet-editor.scss */
+
+/*
+ * Редактор содержимого игрового листа на странице «Мои персонажи».
+ * Оболочка и основные классы — от `.catalog` (см. pages/catalog); здесь
+ * только уточнения: блоки на всю ширину сетки формы и строки инвентаря
+ * с полями управления внутри.
+ */
+
+.sheet-editor {
+    &__state-fields {
+        grid-column: 1 / -1;
+        min-width: 0;
+    }
+
+    &__add-form {
+        align-items: end;
+    }
+
+    & .catalog__message {
+        grid-column: 1 / -1;
+    }
+
+    &__item .catalog__person-actions {
+        align-items: end;
+    }
+
+    &__item .catalog__field {
+        min-width: 7rem;
+    }
+
+    &__item .catalog__checkbox {
+        min-height: 2.75rem;
+    }
+}

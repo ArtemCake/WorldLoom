@@ -37,6 +37,10 @@ _MODEL_MODULES: tuple[tuple[str, tuple[str, ...]], ...] = (
 		"backend.app.modules.auth.models.oauth",
 		("OAuthProvider",),
 	),
+	(
+		"backend.app.modules.users.models.achievement",
+		("UserAchievement",),
+	),
 
 	# Технические модели и администрирование.
 	(

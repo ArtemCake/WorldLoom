@@ -19,7 +19,7 @@ from backend.app.modules.characters.errors import (CharacterAccessDenied, Charac
 	CharacterStateNotInitialized, CharacterStateStorageError, InvalidCharacterStateChange)
 from backend.app.modules.characters.models import (Character, CharacterSheet)
 from backend.app.modules.characters.schemas.schemas import (CharacterCreate, CharacterDelete, CharacterListQuery, CharacterListRead, CharacterMetadataUpdate, CharacterRead,
-	CharacterSheetCreate, CharacterSheetRead, CharacterStateRead, CharacterStateUpdate, CharacterSummary)
+	CharacterSheetCreate, CharacterSheetRead, CharacterStateRead, CharacterStateUpdate, CharacterSummary, SheetListRead, SheetSummary)
 from backend.app.modules.game_systems.models.game_systems import GameSystem
 from backend.app.modules.game_systems.models.system_versions import GameSystemMechanicVersion
 from backend.app.modules.game_systems.rules.mechanic_codec import mechanic_to_profile
@@ -601,6 +601,60 @@ async def list_characters(session: AsyncSession, user_id: UUID, query: Character
 	]
 
 	return CharacterListRead(
+		items=items,
+		next_offset=(
+			query.offset + query.limit
+			if has_next
+			else None
+		),
+	)
+
+async def list_character_sheets(session: AsyncSession, user_id: UUID, query: CharacterListQuery | None = None) -> SheetListRead:
+	"""Вернуть страницу собственных игровых листов без расчёта состояния.
+
+	Листы отбираются по владельцу (player_id). Имя шаблона и заголовок игры
+	подтягиваются join'ами; при удалённом шаблоне ``character_name`` равен
+	None. Дополнительные строки определяют наличие следующей страницы.
+	"""
+	query = CharacterListQuery.model_validate(
+		query if query is not None else {}
+	)
+	_require_clean_session(session)
+
+	statement = (
+		select(
+			CharacterSheet.id,
+			Character.name.label("character_name"),
+			Game.title.label("game_title"),
+			Game.system_id,
+			CharacterSheet.revision,
+			CharacterSheet.is_active_in_game,
+			CharacterSheet.state_json.is_not(None).label("has_state"),
+			CharacterSheet.version_note,
+		)
+		.join(Character, Character.id == CharacterSheet.base_character_id, isouter=True)
+		.join(Game, Game.id == CharacterSheet.game_id)
+		.where(CharacterSheet.player_id == user_id)
+		.order_by(
+			CharacterSheet.created_at.desc(),
+			CharacterSheet.id.desc(),
+		)
+		.offset(query.offset)
+		.limit(query.limit + 1)
+	)
+
+	rows = (
+		await session.execute(statement)
+	).mappings().all()
+
+	has_next = len(rows) > query.limit
+
+	items = [
+		SheetSummary.model_validate(dict(row))
+		for row in rows[:query.limit]
+	]
+
+	return SheetListRead(
 		items=items,
 		next_offset=(
 			query.offset + query.limit

@@ -157,6 +157,23 @@ function initPanel(root) {
 
         void perform(endForm, 'POST', undefined, endForm.dataset.sessionId, false);
     });
+
+    // Realtime: состояние сессии изменилось вне этой вкладки (другой
+    // участник начал, завершил или обновил сессию). Страница серверная,
+    // поэтому панель предлагает обновить её вместо автоматической
+    // перезагрузки с потерей несохранённого ввода.
+    document.addEventListener('worldloom:session-changed', (event) => {
+        if (!root.isConnected || busy) return;
+
+        const payload = event.detail;
+        const action = payload && typeof payload.action === 'string' ? payload.action : '';
+        const actionText = action === 'started' ? 'начата'
+            : action === 'ended' ? 'завершена'
+                : action === 'updated' ? 'обновлена'
+                    : 'изменено';
+
+        showMessage(`Сессия ${actionText} другим участником. Обновите страницу для актуальных данных.`);
+    });
 }
 
 export function initSessionManagement() {

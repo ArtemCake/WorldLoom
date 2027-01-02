@@ -35,6 +35,7 @@ from backend.app.modules.games.schemas.lobby import (
 )
 from backend.app.modules.games.services import game_deletion_service
 from backend.app.modules.games.services import lobby_service as service
+from backend.app.modules.games.services.event_bus import event_bus
 from backend.app.web.exception_handlers import GameErrorRoute
 from backend.app.core.map_storage import get_map_images_root
 
@@ -185,7 +186,9 @@ async def create_invite(game_id: UUID, data: InviteCreate, actor_id: ActorId, se
 
 @router.post("/{game_id}/sessions", response_model=SessionRead, status_code=201, operation_id="startSession", dependencies=WRITE_DEPENDENCIES)
 async def start_session(game_id: UUID, data: SessionCreate, actor_id: ActorId, session: OperationSession) -> SessionRead:
-	return await write_operation(session, service.start_session(session, game_id, actor_id, data), SessionRead.model_validate)
+	result = await write_operation(session, service.start_session(session, game_id, actor_id, data), SessionRead.model_validate)
+	await event_bus.publish(game_id, "session.state_changed", {"session_id": str(result.id), "action": "started"})
+	return result
 
 @router.get("/{game_id}/sessions", response_model=list[SessionRead], operation_id="listSessions")
 async def list_sessions(game_id: UUID, actor_id: ActorId, session: OperationSession) -> list[SessionRead]:
@@ -198,12 +201,16 @@ async def get_active_session(game_id: UUID, actor_id: ActorId, session: Operatio
 @router.patch("/{game_id}/sessions/{session_id}", response_model=SessionRead, operation_id="updateSession", dependencies=WRITE_DEPENDENCIES)
 async def update_session(game_id: UUID, session_id: UUID, data: SessionUpdate, actor_id: ActorId, session: OperationSession) -> SessionRead:
 	operation = service.update_session(session, session_id, actor_id, data)
-	return await write_operation(session, operation, lambda value: _session_read(value, game_id))
+	result = await write_operation(session, operation, lambda value: _session_read(value, game_id))
+	await event_bus.publish(game_id, "session.state_changed", {"session_id": str(result.id), "action": "updated"})
+	return result
 
 @router.post("/{game_id}/sessions/{session_id}/end", response_model=SessionRead, operation_id="endSession", dependencies=WRITE_DEPENDENCIES)
 async def end_session(game_id: UUID, session_id: UUID, actor_id: ActorId, session: OperationSession) -> SessionRead:
 	operation = service.end_session(session, session_id, actor_id)
-	return await write_operation(session, operation, lambda value: _session_read(value, game_id))
+	result = await write_operation(session, operation, lambda value: _session_read(value, game_id))
+	await event_bus.publish(game_id, "session.state_changed", {"session_id": str(result.id), "action": "ended"})
+	return result
 
 @router.delete("/{game_id}/permanent", name="delete_game_permanently", operation_id="deleteGamePermanently",
 	dependencies=WRITE_DEPENDENCIES, responses={202: {"description": "Удаление сохранено; очистка файлов ожидается"}})

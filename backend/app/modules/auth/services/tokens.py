@@ -18,6 +18,7 @@ REFRESH_TOKEN_LIFETIME = timedelta(days=7)
 EMAIL_VERIFICATION_LIFETIME = timedelta(hours=24)
 PASSWORD_RESET_LIFETIME = timedelta(minutes=30)
 MFA_PENDING_LIFETIME = timedelta(minutes=5)
+OAUTH_STATE_LIFETIME = timedelta(minutes=10)
 
 class InvalidToken(ValueError):
 	"""Подпись, срок действия или содержимое токена не прошли проверку."""
@@ -182,6 +183,32 @@ def create_mfa_pending_token(user_id: str | UUID, expires_delta: timedelta | Non
 
 	payload = {"sub": _normalize_subject(user_id), "purpose": "mfa_pending"}
 	return _encode_timed_payload(payload, expires_delta, settings)
+
+def create_oauth_state_token(provider: str, nonce: str, *, settings: WebAppSettings) -> str:
+	"""Создать параметр state для запроса авторизации у внешнего провайдера.
+
+	Токен подписывается тем же ключом, что и сессионные JWT, и содержит
+	название провайдера и случайный nonce для сверки с cookie-сессией браузера.
+	"""
+	if not provider or not provider.strip():
+		raise ValueError("Для токена состояния требуется название провайдера")
+	if not nonce or not nonce.strip():
+		raise ValueError("Для токена состояния требуется nonce")
+
+	payload = {"sub": "oauth-state", "purpose": "oauth_state", "provider": provider, "nonce": nonce}
+	return _encode_timed_payload(payload, OAUTH_STATE_LIFETIME, settings)
+
+def decode_oauth_state_token(token: str, *, secret_key: str, algorithm: str) -> dict[str, Any]:
+	"""Проверить подпись и назначение токена состояния OAuth.
+
+	Бросает InvalidToken при неверной подписи, сроке или назначении.
+	"""
+	payload = _decode_payload(token, secret_key=secret_key, algorithm=algorithm)
+
+	if payload.get("purpose") != "oauth_state":
+		raise InvalidToken("Неверное назначение токена состояния OAuth")
+
+	return payload
 
 def verify_token(token: str, purpose: str = "email_verification", *, settings: WebAppSettings) -> dict[str, Any] | None:
 	"""Проверить служебный токен; вернуть None при неверном назначении или содержимом."""

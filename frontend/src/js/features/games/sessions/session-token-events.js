@@ -16,8 +16,21 @@ export function notifySessionTokensChanged(root) {
 
     if (!sessionId) return;
 
+    notifySessionTokensChangedFor(sessionId, root);
+}
+
+/**
+ * Уведомить панели токенов игры об изменении по внешнему источнику
+ * (например, событию SSE от другого участника стола).
+ *
+ * @param {string} sessionId - идентификатор сессии
+ * @param {Element|null} source - источник изменения, исключаемый из подписки
+ */
+export function notifySessionTokensChangedFor(sessionId, source = null) {
+    if (typeof sessionId !== 'string' || !UUID_PATTERN.test(sessionId)) return;
+
     document.dispatchEvent(new CustomEvent(EVENT_NAME, {
-        detail: { sessionId, source: root }
+        detail: { sessionId, source }
     }));
 }
 

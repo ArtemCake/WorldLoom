@@ -14,6 +14,47 @@
                 <p class="catalog__intro">Быстрый доступ к подготовке игр и наполнению мира</p>
         </header>
 
+        <div class="catalog__panel">
+                <h2 class="catalog__panel-title">Мои игры</h2>
+                {% if user %}
+                        {% if master_games %}
+                        <ul class="catalog__people">
+                                {% for game in master_games %}
+                                <li class="catalog__person">
+                                        <div class="catalog__person-identity">
+                                                <span class="catalog__person-name">{{ game.title }}</span>
+                                                <span class="catalog__badge">{{ game.status }}</span>
+                                        </div>
+                                        <div class="catalog__person-actions">
+                                                <a href="/games/{{ game.id }}/play" class="btn btn-outline-primary" hx-boost="false">За стол</a>
+                                                <a href="/games/{{ game.id }}/details" class="btn btn-outline-primary" hx-boost="false">Подробности</a>
+                                        </div>
+                                </li>
+                                {% endfor %}
+                        </ul>
+                        {% else %}
+                        <p class="catalog__empty">Вы пока не ведёте ни одной игры.</p>
+                        {% endif %}
+                {% else %}
+                <p class="catalog__empty">Войдите, чтобы увидеть свои игры.</p>
+                {% endif %}
+        </div>
+
+        <div class="catalog__panel" data-dice-roller>
+                <h2 class="catalog__panel-title">Бросок кубиков</h2>
+                <form class="catalog__form" data-dice-form>
+                        <label class="catalog__field">
+                                Выражение
+                                <input type="text" data-dice-input value="1d20" placeholder="2d6+3" autocomplete="off">
+                        </label>
+                        <div class="catalog__form-actions">
+                                <button type="submit" class="btn btn-primary">Бросить</button>
+                        </div>
+                </form>
+                <div class="catalog__message" data-dice-status aria-live="polite"></div>
+                <ul class="catalog__people" data-dice-results></ul>
+        </div>
+
         <div class="catalog__grid">
                 <article class="catalog__card">
                         <h2>Игры и стол</h2>

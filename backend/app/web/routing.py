@@ -5,6 +5,7 @@
 from fastapi import FastAPI
 from backend.app.modules.admin.router import router as admin_router
 from backend.app.modules.auth.api import router as auth_router
+from backend.app.modules.auth.oauth.api import router as oauth_router
 from backend.app.modules.characters.api.api import router as characters_router
 from backend.app.modules.game_systems.api import router as game_systems_router
 from backend.app.modules.games.api import router as games_router
@@ -27,6 +28,7 @@ def install_routes(app: FastAPI) -> None:
 
 	routers = (
 		auth_router,
+		oauth_router,
 		users_router,
 		friends_router,
 		admin_router,

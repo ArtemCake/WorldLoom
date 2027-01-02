@@ -132,6 +132,12 @@ class User(Base):
 		nullable=False,
 		server_default=text("'{}'::admin_permission_type[]"),
 	)
+	reputation: Mapped[int] = mapped_column(
+		Integer,
+		nullable=False,
+		default=0,
+		server_default="0",
+	)
 	deleted_at: Mapped[datetime | None] = mapped_column(
 		DateTime(timezone=True),
 		nullable=True,
@@ -160,6 +166,12 @@ class User(Base):
 		"MFADevice",
 		back_populates="user",
 		cascade="all, delete-orphan",
+	)
+	achievements: Mapped[list["UserAchievement"]] = relationship(
+		"UserAchievement",
+		back_populates="user",
+		cascade="all, delete-orphan",
+		lazy="selectin",
 	)
 	created_games: Mapped[list["Game"]] = relationship(
 		"Game",

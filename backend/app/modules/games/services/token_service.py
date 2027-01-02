@@ -174,7 +174,14 @@ async def move_token(session: AsyncSession, token_id: UUID, mover_id: UUID, data
 	await session.flush()
 	return token
 
-async def delete_token(session: AsyncSession, token_id: UUID, master_id: UUID) -> None:
+async def delete_token(session: AsyncSession, token_id: UUID, master_id: UUID) -> UUID:
+	"""Удалить токен и вернуть идентификатор его сессии.
+
+	Идентификатор сессии нужен маршруту для публикации SSE-события
+	после удаления: сам токен уже недоступен для чтения.
+	"""
 	token, _ = await _token_context(session, token_id, master_id, master_only=True)
+	session_id = token.session_id
 	await session.delete(token)
 	await session.flush()
+	return session_id

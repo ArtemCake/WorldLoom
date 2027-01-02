@@ -14,6 +14,59 @@
                 <p class="catalog__intro">Игровые системы, книги правил и справочники контента</p>
         </header>
 
+        <div class="catalog__panel">
+                <h2 class="catalog__panel-title">Мои системы</h2>
+                {% if user %}
+                        {% if owned_systems %}
+                        <ul class="catalog__people">
+                                {% for system in owned_systems %}
+                                <li class="catalog__person">
+                                        <div class="catalog__person-identity">
+                                                <span class="catalog__person-name">{{ system.name }}</span>
+                                                <span class="catalog__badge">{{ system.visibility_scope }}</span>
+                                        </div>
+                                        <div class="catalog__person-actions">
+                                                <a href="/game-systems/catalog/{{ system.id }}/edit" class="btn btn-outline-primary" hx-boost="false">Редактировать</a>
+                                        </div>
+                                </li>
+                                {% endfor %}
+                        </ul>
+                        {% else %}
+                        <p class="catalog__empty">У вас пока нет своих игровых систем.</p>
+                        {% endif %}
+                {% else %}
+                <p class="catalog__empty">Войдите, чтобы управлять своими системами.</p>
+                {% endif %}
+        </div>
+
+        <div class="catalog__panel" data-dnd-import>
+                <h2 class="catalog__panel-title">Импорт из dnd.su</h2>
+                {% if user and importable_systems %}
+                <form class="catalog__form" data-import-form>
+                        <label class="catalog__field">
+                                Система
+                                <select data-import-system>
+                                        {% for system in importable_systems %}
+                                        <option value="{{ system.id }}">{{ system.name }}</option>
+                                        {% endfor %}
+                                </select>
+                        </label>
+                        <label class="catalog__field catalog__field--wide">
+                                Ссылки на заклинания dnd.su (по одной в строке)
+                                <textarea data-import-urls placeholder="https://dnd.su/spells/205-fireball/" rows="4"></textarea>
+                        </label>
+                        <div class="catalog__form-actions">
+                                <button type="submit" class="btn btn-primary">Импортировать</button>
+                        </div>
+                </form>
+                <div class="catalog__message" data-import-status aria-live="polite"></div>
+                {% elif user %}
+                <p class="catalog__empty">Для импорта нужна хотя бы одна своя игровая система.</p>
+                {% else %}
+                <p class="catalog__empty">Войдите, чтобы импортировать заклинания.</p>
+                {% endif %}
+        </div>
+
         <div class="catalog__grid">
                 <article class="catalog__card">
                         <h2>Игровые системы</h2>

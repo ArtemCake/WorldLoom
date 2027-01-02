@@ -677,6 +677,19 @@ function initPanel(root) {
         void loadOutcomes();
     }, options);
 
+    // Realtime: изменения боя из других вкладок приходят по SSE-потоку
+    // игры. Панели перезагружаются так же, как по кнопке «Обновить очередь».
+    document.addEventListener('worldloom:combat-changed', (event) => {
+        if (!root.isConnected) return;
+
+        const payload = event.detail;
+        if (!payload || payload.session_id !== sessionId) return;
+
+        void loadState();
+        void loadEvents();
+        void loadOutcomes();
+    }, options);
+
     eventForm?.addEventListener('submit', async (event) => {
         event.preventDefault();
 

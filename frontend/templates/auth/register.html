@@ -28,7 +28,9 @@
 		</label>
 		<button type="submit">Зарегистрироваться</button>
 	</form>
-	
+
+	{% include "shared/oauth_buttons.html" %}
+
 	<p><a href="/login">Уже есть аккаунт? Вход</a></p>
 </div>
 {% endblock %}

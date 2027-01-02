@@ -11,7 +11,8 @@ from backend.app.modules.auth.dependencies import get_current_user
 from backend.app.modules.characters.services import service
 from backend.app.modules.characters.http import character_operation
 from backend.app.modules.characters.schemas.schemas import (CharacterCreate, CharacterDelete, CharacterListQuery, CharacterListRead, CharacterMetadataUpdate,
-                                                    CharacterRead, CharacterSheetCreate, CharacterSheetRead, CharacterStateRead, CharacterStateUpdate, CharacterSummary)
+                                                    CharacterRead, CharacterSheetCreate, CharacterSheetRead, CharacterStateRead, CharacterStateUpdate, CharacterSummary,
+                                                    SheetListRead)
 from backend.app.modules.users.models.user import User
 from backend.app.web.csrf import enforce_csrf
 from backend.app.modules.characters.api.content_api import router as content_router
@@ -68,6 +69,20 @@ async def update_character_sheet_state(sheet_id: UUID, data: CharacterStateUpdat
 
 	async with character_operation(session, write=True):
 		return await service.update_character_sheet_state(session, sheet_id, actor_id, data)
+
+@router.get("/sheets", response_model=SheetListRead, operation_id="listCharacterSheets")
+async def list_character_sheets(response: Response, actor_id: ActorId, session: SessionDependency,
+                                limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0)) -> SheetListRead:
+	"""Страница собственных игровых листов: вход в редактор содержимого.
+
+	Маршрут зарегистрирован до ``/{character_id}``, иначе слово ``sheets``
+	попадает под параметр идентификатора персонажа.
+	"""
+	response.headers["Cache-Control"] = "no-store"
+	query = CharacterListQuery(limit=limit, offset=offset)
+
+	async with character_operation(session):
+		return await service.list_character_sheets(session, actor_id, query)
 
 @router.get("/{character_id}", response_model=CharacterRead, operation_id="getCharacter")
 async def get_character(character_id: UUID, response: Response, actor_id: ActorId, session: SessionDependency) -> CharacterRead:

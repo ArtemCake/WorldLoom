@@ -236,7 +236,8 @@ export function renderResendVerification(container, resendUrl) {
 }
 
 export function initAuthPage() {
-    const status = new URLSearchParams(window.location.search).get('verify');
+    const params = new URLSearchParams(window.location.search);
+    const status = params.get('verify');
     const messages = {
         success: 'Почта подтверждена. Теперь можно войти.',
         invalid: 'Ссылка подтверждения недействительна или устарела.',
@@ -245,6 +246,13 @@ export function initAuthPage() {
 
     if (window.location.pathname === '/login' && Object.hasOwn(messages, status)) {
         showMessage(null, status === 'success' ? 'success' : 'danger', messages[status]);
+    }
+
+    // Ошибка входа через внешнего провайдера приходит из callback в query-параметре.
+    const oauthError = params.get('oauth_error');
+    if (window.location.pathname === '/login' && oauthError) {
+        showMessage(null, 'danger', oauthError);
+        scrollToMessageBox();
     }
 }
 
